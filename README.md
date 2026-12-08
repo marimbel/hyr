@@ -7,6 +7,10 @@ Tailor your resume to any job posting with Claude, right from GitHub Pages.
 - It suggests 3 projects you could build to prove the job's main responsibilities, with build steps and a resume bullet for when you finish.
 - Edit the result in the page, then download it as a one-page PDF.
 
+## Jobs on LinkedIn and other sites that block links
+
+LinkedIn, Indeed, Workday and similar sites block automated reading. For those, use the **Send to HYR** bookmark button (setup steps are on the Tailor page under the description box). Click it while viewing a job and HYR opens with the job text filled in. It copies only the text you can already see, and passes it to HYR in the address fragment, which never leaves your browser. You can also paste the description directly.
+
 ## Privacy
 
 This is a static site with no server. Your resumes, your Anthropic API key, and your history are kept in your browser's local storage only. The page sends your material to the Anthropic API (to tailor) and reads public repos from the GitHub API. Nothing personal is stored in this repository.
@@ -30,6 +34,7 @@ Repo **Settings → Pages → Build and deployment → Deploy from a branch → 
 | `js/app.js` | UI, rendering, history |
 | `js/claude.js` | Claude calls: reads job links with the web fetch tool, then tailors with structured JSON output (Claude Opus 5.5 by default) |
 | `js/github.js` | Loads public repos and READMEs |
+| `js/jobimport.js` | The Send to HYR bookmark button and reading jobs it sends |
 | `js/pdf.js` | Extracts text and links from PDFs in the browser |
 | `js/store.js` | Local storage |
 | `vendor/` | Bundled `@anthropic-ai/sdk` 1.17.0 and `pdfjs-dist` 6.5.438 so the site needs no build step |

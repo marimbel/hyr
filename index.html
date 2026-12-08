@@ -28,9 +28,24 @@
         <h2>1. The job</h2>
         <label for="job-url">Job posting link</label>
         <input id="job-url" type="url" placeholder="https://jobs.example.com/posting/123">
-        <p class="hint">Some sites (LinkedIn, Workday) block automatic reading. If the link fails, paste the description below.</p>
-        <label for="job-text">Or paste the job description</label>
+        <p class="hint">Works for most company career pages (Greenhouse, Lever, Ashby and others). LinkedIn, Indeed, Workday and a few others block this, so use the Send to HYR button for those.</p>
+        <div id="import-note" class="status hidden"></div>
+        <div class="row" style="justify-content:space-between">
+          <label for="job-text" style="margin:12px 0 4px">Or paste the job description</label>
+          <button id="btn-paste" class="ghost" type="button">Paste from clipboard</button>
+        </div>
         <textarea id="job-text" rows="10" placeholder="Paste the full job description here..."></textarea>
+        <details id="bookmarklet-help">
+          <summary>Set up the Send to HYR button (for LinkedIn and other sites that block links)</summary>
+          <p class="hint">This adds a button to your bookmarks bar. When you're looking at a job on any site, click it and HYR opens with that job filled in. It only copies text you can already see, and nothing is sent anywhere except to HYR in your own browser.</p>
+          <ol class="hint">
+            <li>Show your bookmarks bar (Chrome or Edge: Ctrl+Shift+B, or Cmd+Shift+B on a Mac. Safari: View, then Show Favorites Bar).</li>
+            <li>Drag this button onto the bookmarks bar: <a id="bookmarklet" class="bookmarklet" href="#">Send to HYR</a></li>
+            <li>Open a job on LinkedIn (or anywhere), then click <b>Send to HYR</b> in your bookmarks bar.</li>
+          </ol>
+          <p class="hint">Can't drag it? <button id="btn-copy-bookmarklet" class="ghost" type="button">Copy the button's code</button>, then make a new bookmark named "Send to HYR" and paste the code in as its URL.</p>
+          <p class="hint">If the button picks up the wrong part of a page, select the job description with your mouse first, then click it.</p>
+        </details>
         <label for="job-notes">Anything to emphasize? (optional)</label>
         <input id="job-notes" type="text" placeholder="e.g. lead with robotics testing, keep it to one page, mention I'm open to relocating">
       </div>

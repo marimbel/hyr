@@ -2,6 +2,7 @@ import * as store from "./store.js";
 import { loadRepos } from "./github.js";
 import { fetchJobPosting, tailorResume } from "./claude.js";
 import { sanitizeHtml } from "./sanitize.js";
+import { bookmarkletHref, readImportedJob, blockingSite } from "./jobimport.js";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -249,6 +250,16 @@ $("#btn-tailor").addEventListener("click", async () => {
   const url = $("#job-url").value.trim();
   let jobText = $("#job-text").value.trim();
   if (!url && !jobText) return setStatus("Paste a job link or the job description.", true);
+  const blocker = !jobText && blockingSite(url);
+  if (blocker) {
+    $("#bookmarklet-help").open = true;
+    return setStatus(
+      `${blocker} blocks automatic reading, so HYR can't open this link. Open the job in your browser and click the Send to HYR button ` +
+        "(setup steps are under the description box), or copy the description and paste it in the box. " +
+        (blocker === "linkedin.com" ? "Tip: if the LinkedIn job says \"Apply on company website\", that company link usually works here." : ""),
+      true
+    );
+  }
 
   const btn = $("#btn-tailor");
   btn.disabled = true;
@@ -429,6 +440,7 @@ $("#resume").addEventListener("input", () => {
 
 $("#btn-print").addEventListener("click", () => window.print());
 $("#btn-back").addEventListener("click", () => {
+  setImportNote("");
   current = null;
   document.title = "HYR: tailor your resume to any job";
   $("#job-url").value = "";
@@ -490,5 +502,58 @@ function hydrate() {
   refreshSetupWarning();
 }
 
+// ---------------- getting job text in ----------------
+
+function setImportNote(msg) {
+  const el = $("#import-note");
+  el.classList.toggle("hidden", !msg);
+  el.textContent = msg || "";
+}
+
+const bm = $("#bookmarklet");
+bm.href = bookmarkletHref();
+bm.addEventListener("click", (e) => {
+  e.preventDefault();
+  bm.textContent = "Drag me to your bookmarks bar";
+  setTimeout(() => (bm.textContent = "Send to HYR"), 2500);
+});
+$("#btn-copy-bookmarklet").addEventListener("click", async () => {
+  await navigator.clipboard.writeText(bookmarkletHref());
+  $("#btn-copy-bookmarklet").textContent = "Copied";
+  setTimeout(() => ($("#btn-copy-bookmarklet").textContent = "Copy the button's code"), 1500);
+});
+
+$("#btn-paste").addEventListener("click", async () => {
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    if (!text) return setImportNote("Your clipboard is empty. Copy the job description first.");
+    $("#job-text").value = text.slice(0, 30000);
+    setImportNote("");
+  } catch {
+    setImportNote("Your browser didn't allow reading the clipboard. Click in the box and press Ctrl+V (Cmd+V on a Mac).");
+  }
+});
+
+function applyImportedJob() {
+  const job = readImportedJob();
+  if (!job) return;
+  current = null;
+  $("#job-text").value = job.text;
+  $("#job-url").value = job.url;
+  $("#job-notes").value = "";
+  setStatus("");
+  setImportNote(
+    `Job copied from ${job.host || "the page you were viewing"}. Check that the text below is the full description, then click "Tailor my resume".`
+  );
+}
+
+window.addEventListener("hashchange", () => {
+  if (location.hash.includes("job=")) {
+    applyImportedJob();
+    show("tailor");
+  }
+});
+
 hydrate();
+applyImportedJob();
 show("tailor");
