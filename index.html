@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src https://api.anthropic.com https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>HYR: tailor your resume to any job</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand">HY<span>R</span></div>
+    <nav>
+      <button class="tab active" data-view="tailor">Tailor</button>
+      <button class="tab" data-view="profile">My profile</button>
+      <button class="tab" data-view="history">History</button>
+      <button class="tab" data-view="settings">Settings</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- TAILOR -->
+    <section id="view-tailor" class="view active no-print">
+      <div id="setup-warning" class="notice hidden"></div>
+
+      <div class="card">
+        <h2>1. The job</h2>
+        <label for="job-url">Job posting link</label>
+        <input id="job-url" type="url" placeholder="https://jobs.example.com/posting/123">
+        <p class="hint">Some sites (LinkedIn, Workday) block automatic reading. If the link fails, paste the description below.</p>
+        <label for="job-text">Or paste the job description</label>
+        <textarea id="job-text" rows="10" placeholder="Paste the full job description here..."></textarea>
+        <label for="job-notes">Anything to emphasize? (optional)</label>
+        <input id="job-notes" type="text" placeholder="e.g. lead with robotics testing, keep it to one page, mention I'm open to relocating">
+      </div>
+
+      <div class="card">
+        <h2>2. Tailor</h2>
+        <p class="hint" id="profile-summary"></p>
+        <div class="row">
+          <label class="check"><input id="opt-projects" type="checkbox" checked> Suggest projects I could build for this job</label>
+        </div>
+        <button id="btn-tailor" class="primary">Tailor my resume</button>
+        <div id="status" class="status hidden"></div>
+      </div>
+    </section>
+
+    <!-- RESULTS (shown inside tailor view after a run) -->
+    <section id="view-result" class="view">
+      <div class="result-head no-print">
+        <div>
+          <h2 id="result-title"></h2>
+          <p class="hint" id="result-meta"></p>
+        </div>
+        <div class="actions">
+          <button id="btn-back" class="ghost">New job</button>
+          <button id="btn-copy" class="ghost">Copy as text</button>
+          <button id="btn-print" class="primary">Download PDF</button>
+        </div>
+      </div>
+      <nav class="subtabs no-print">
+        <button class="subtab active" data-pane="resume">Tailored resume</button>
+        <button class="subtab" data-pane="projects">Project ideas</button>
+        <button class="subtab" data-pane="match">Job match</button>
+        <button class="subtab" data-pane="changes">What changed</button>
+      </nav>
+      <div class="pane active" id="pane-resume">
+        <p class="hint no-print">You can click into the resume and edit any text before downloading. "Download PDF" opens your browser's print dialog: choose "Save as PDF".</p>
+        <article id="resume" class="resume" contenteditable="true" spellcheck="true"></article>
+      </div>
+      <div class="pane no-print" id="pane-projects"></div>
+      <div class="pane no-print" id="pane-match"></div>
+      <div class="pane no-print" id="pane-changes"></div>
+    </section>
+
+    <!-- PROFILE -->
+    <section id="view-profile" class="view no-print">
+      <div class="card">
+        <h2>Your resumes</h2>
+        <p class="hint">Upload your current resume and any past tailored versions (PDF or .txt). HYR treats everything in them as true facts about you and picks the best parts for each job. Files are read in your browser and saved only on this device.</p>
+        <input id="resume-files" type="file" accept=".pdf,.txt,.md" multiple>
+        <ul id="doc-list" class="doc-list"></ul>
+        <details>
+          <summary>Paste a resume as text instead</summary>
+          <input id="paste-name" type="text" placeholder="Name, e.g. Main resume">
+          <textarea id="paste-text" rows="8" placeholder="Paste resume text..."></textarea>
+          <button id="btn-add-paste" class="ghost">Add</button>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>Your GitHub</h2>
+        <label for="gh-user">GitHub username</label>
+        <div class="row">
+          <input id="gh-user" type="text" placeholder="your-username">
+          <button id="btn-gh" class="ghost">Load repos</button>
+        </div>
+        <label class="check"><input id="gh-forks" type="checkbox"> Include forked repos</label>
+        <ul id="repo-list" class="doc-list"></ul>
+      </div>
+
+      <div class="card">
+        <h2>Extra facts about you</h2>
+        <p class="hint">Anything true that isn't in your resumes yet: new projects, certifications, coursework, links. HYR can use it.</p>
+        <textarea id="extra-notes" rows="6"></textarea>
+      </div>
+    </section>
+
+    <!-- HISTORY -->
+    <section id="view-history" class="view no-print">
+      <div class="card">
+        <h2>Past tailored resumes</h2>
+        <p class="hint">Saved on this device only.</p>
+        <ul id="history-list" class="doc-list"></ul>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-settings" class="view no-print">
+      <div class="card">
+        <h2>Anthropic API key</h2>
+        <p class="hint">HYR calls Claude straight from your browser with your own key. Get one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. The key is saved only in this browser and is sent only to Anthropic. Don't use HYR on a shared computer with your key saved.</p>
+        <input id="api-key" type="password" placeholder="sk-ant-..." autocomplete="off">
+        <div class="row">
+          <button id="btn-save-key" class="primary">Save key</button>
+          <button id="btn-clear-key" class="ghost">Remove key</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Model</h2>
+        <select id="model">
+          <option value="claude-opus-5-5">Claude Opus 5.5 (best results, about $0.10 to $0.25 per resume)</option>
+          <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (cheaper, still strong)</option>
+          <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest, quickest)</option>
+        </select>
+      </div>
+      <div class="card">
+        <h2>Your data</h2>
+        <p class="hint">Everything (resumes, history, key) lives in this browser's local storage. Nothing is uploaded to GitHub.</p>
+        <div class="row">
+          <button id="btn-export" class="ghost">Export my data</button>
+          <label class="ghost filebtn">Import data<input id="import-file" type="file" accept=".json" hidden></label>
+          <button id="btn-wipe" class="danger">Delete everything</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
