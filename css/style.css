@@ -134,3 +134,18 @@ details[open] > *:not(summary) { margin-top: 8px; }
   text-decoration: none; font-weight: 600; cursor: grab;
 }
 #bookmarklet-help ol { padding-left: 20px; }
+
+/* Jobs */
+.badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11px; line-height: 18px; text-align: center; margin-left: 4px; }
+.jobs-day { font-size: 13px; color: var(--muted); font-weight: 600; margin: 16px 0 6px; }
+.job { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 10px; }
+.job-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.job h3 { margin: 0; font-size: 15px; }
+.job .meta { color: var(--muted); font-size: 13px; }
+.job p { margin: 6px 0; font-size: 14px; }
+.fit { flex: none; font-weight: 700; font-size: 13px; padding: 2px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+.fit.mid { background: var(--warn-soft); color: var(--warn); }
+.fit.low { background: #fbe9e9; color: var(--danger); }
+.job .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.job .actions button, .job .actions a.button { padding: 5px 10px; font-size: 13px; }
+a.button { display: inline-block; text-decoration: none; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: #fff; }

@@ -1,6 +1,6 @@
 import * as store from "./store.js";
 import { loadRepos } from "./github.js";
-import { fetchJobPosting, tailorResume } from "./claude.js";
+import { fetchJobPosting, tailorResume, scoutJobs, scoreJobs, buildCandidateBlock } from "./claude.js";
 import { sanitizeHtml } from "./sanitize.js";
 import { bookmarkletHref, readImportedJob, blockingSite } from "./jobimport.js";
 
@@ -20,6 +20,7 @@ function show(view) {
   $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === tabView));
   if (view === "tailor") refreshSetupWarning();
   if (view === "history") renderHistory();
+  if (view === "jobs") renderJobs();
   window.scrollTo(0, 0);
 }
 
@@ -488,6 +489,245 @@ $("#history-list").addEventListener("click", (e) => {
   }
 });
 
+
+// ---------------- jobs: daily finder ----------------
+
+let jobFilter = "new";
+let jobSearchRunning = false;
+
+const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
+// One key per posting, so the same job found twice isn't listed twice.
+function jobKey(j) {
+  const url = safeUrl(j.url);
+  if (url) {
+    try {
+      const u = new URL(url);
+      return (u.hostname.replace(/^www\./, "") + u.pathname.replace(/\/+$/, "")).toLowerCase();
+    } catch {}
+  }
+  return `${j.company}|${j.title}`.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function hydrateJobPrefs() {
+  const p = store.get().jobs.prefs;
+  $("#jobs-roles").value = p.roles;
+  $("#jobs-locations").value = p.locations;
+  $("#jobs-level").value = p.level;
+  $("#jobs-per-run").value = String(p.perRun);
+  $("#jobs-exclude").value = p.exclude;
+  $("#jobs-auto").checked = p.autoDaily;
+}
+
+const prefFields = [
+  ["#jobs-roles", "roles", (v) => v],
+  ["#jobs-locations", "locations", (v) => v],
+  ["#jobs-level", "level", (v) => v],
+  ["#jobs-per-run", "perRun", (v) => Number(v)],
+  ["#jobs-exclude", "exclude", (v) => v],
+];
+for (const [sel, key, conv] of prefFields) {
+  $(sel).addEventListener(sel.includes("level") || sel.includes("per-run") ? "change" : "input", (e) =>
+    store.update((s) => (s.jobs.prefs[key] = conv(e.target.value)))
+  );
+}
+$("#jobs-auto").addEventListener("change", (e) => store.update((s) => (s.jobs.prefs.autoDaily = e.target.checked)));
+
+function setJobsStatus(msg, isError = false) {
+  const el = $("#jobs-status");
+  el.classList.toggle("hidden", !msg);
+  el.classList.toggle("error", isError);
+  el.textContent = msg || "";
+}
+
+function updateJobsBadge() {
+  const n = store.get().jobs.items.filter((j) => j.status === "new").length;
+  const b = $("#jobs-badge");
+  b.classList.toggle("hidden", n === 0);
+  b.textContent = n;
+}
+
+async function runJobSearch({ auto = false } = {}) {
+  if (jobSearchRunning) return;
+  const s = store.get();
+  const docs = s.docs.filter((d) => d.enabled);
+  if (!s.apiKey) return setJobsStatus("Add your Anthropic API key in Settings first.", true);
+  if (!docs.length) return setJobsStatus("Upload at least one resume in My profile first.", true);
+
+  jobSearchRunning = true;
+  $("#btn-find-jobs").disabled = true;
+  try {
+    const candidate = buildCandidateBlock({
+      docs,
+      repos: s.github.repos.filter((r) => r.enabled),
+      extraNotes: s.extraNotes,
+      githubUser: s.github.user,
+    });
+    const prefs = s.jobs.prefs;
+    const seenUrls = s.jobs.items.map((j) => j.url).filter(Boolean);
+    const findings = await scoutJobs({ apiKey: s.apiKey, model: s.model, candidate, prefs, seenUrls, onStatus: setJobsStatus });
+    if (!findings) throw new Error("The search came back empty. Try again, or widen your target roles or locations.");
+    const { jobs } = await scoreJobs({
+      apiKey: s.apiKey,
+      model: s.model,
+      candidate,
+      findings,
+      prefs,
+      resumeNames: docs.map((d) => d.name),
+      onStatus: setJobsStatus,
+    });
+
+    const known = new Set(store.get().jobs.items.map((j) => j.key));
+    const now = new Date().toISOString();
+    const fresh = [];
+    for (const j of jobs) {
+      if (!safeUrl(j.url)) continue;
+      const key = jobKey(j);
+      if (known.has(key)) continue;
+      known.add(key);
+      fresh.push({
+        id: store.uid(),
+        key,
+        foundAt: now,
+        title: j.title,
+        company: j.company,
+        location: j.location,
+        pay: j.pay,
+        posted: j.posted,
+        url: j.url,
+        summary: j.summary,
+        fit: Math.min(100, Math.max(0, Math.round(Number(j.fit_score) || 0))),
+        why: j.why_it_fits,
+        gaps: j.gaps || [],
+        resume: j.best_resume,
+        status: "new",
+      });
+    }
+    store.update((st) => {
+      st.jobs.items = [...fresh, ...st.jobs.items].slice(0, 500);
+      st.jobs.lastRun = now;
+    });
+    setJobsStatus(
+      fresh.length
+        ? `${auto ? "Today's search found" : "Found"} ${fresh.length} new posting${fresh.length === 1 ? "" : "s"}. Check each one is still open before you apply.`
+        : "No new postings this time. Everything found was already in your list."
+    );
+    jobFilter = "new";
+    renderJobs();
+  } catch (err) {
+    setJobsStatus(err.message, true);
+  } finally {
+    jobSearchRunning = false;
+    $("#btn-find-jobs").disabled = false;
+  }
+}
+
+$("#btn-find-jobs").addEventListener("click", () => runJobSearch());
+
+$$("#jobs-filter .subtab").forEach((t) =>
+  t.addEventListener("click", () => {
+    jobFilter = t.dataset.filter;
+    renderJobs();
+  })
+);
+
+function renderJobs() {
+  const { items, lastRun } = store.get().jobs;
+  $$("#jobs-filter .subtab").forEach((t) => {
+    const n = items.filter((j) => j.status === t.dataset.filter).length;
+    t.classList.toggle("active", t.dataset.filter === jobFilter);
+    t.textContent = `${t.dataset.filter[0].toUpperCase()}${t.dataset.filter.slice(1)}${n ? ` (${n})` : ""}`;
+  });
+  $("#jobs-last-run").textContent = lastRun ? `Last search: ${new Date(lastRun).toLocaleString()}` : "";
+  updateJobsBadge();
+
+  const shown = items.filter((j) => j.status === jobFilter);
+  if (!shown.length) {
+    $("#jobs-list").innerHTML = `<p class="hint">${
+      jobFilter === "new" ? "No new postings. Click Find jobs now, or turn on the daily search." : `Nothing ${jobFilter} yet.`
+    }</p>`;
+    return;
+  }
+  let lastDay = "";
+  $("#jobs-list").innerHTML = shown
+    .map((j) => {
+      const day = new Date(j.foundAt).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+      const header = day !== lastDay ? `<div class="jobs-day">Found ${esc(day)}</div>` : "";
+      lastDay = day;
+      const fitClass = j.fit >= 70 ? "" : j.fit >= 50 ? "mid" : "low";
+      const url = safeUrl(j.url);
+      const btn = (action, label) => `<button data-job="${esc(j.id)}" data-job-action="${action}">${label}</button>`;
+      return `${header}<div class="job">
+        <div class="job-head">
+          <div>
+            <h3>${esc(j.title)} · ${esc(j.company)}</h3>
+            <div class="meta">${[j.location, j.pay, j.posted && `posted ${j.posted}`].filter(Boolean).map(esc).join(" · ")}</div>
+          </div>
+          <span class="fit ${fitClass}" title="How well your background fits">${esc(j.fit)}% fit</span>
+        </div>
+        ${j.summary ? `<p>${esc(j.summary)}</p>` : ""}
+        ${j.why ? `<p><b>Why you:</b> ${esc(j.why)}</p>` : ""}
+        ${j.gaps?.length ? `<div class="tags">${j.gaps.map((g) => `<span class="tag miss">${esc(g)}</span>`).join("")}</div>` : ""}
+        ${j.resume ? `<p class="meta">Best resume to start from: ${esc(j.resume)}</p>` : ""}
+        <div class="actions">
+          ${url ? `<a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open posting</a>` : ""}
+          ${btn("tailor", "Tailor my resume")}
+          ${j.status !== "saved" ? btn("saved", "Save") : ""}
+          ${j.status !== "applied" ? btn("applied", "Mark applied") : ""}
+          ${j.status !== "hidden" ? btn("hidden", "Hide") : btn("new", "Move back to New")}
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+$("#jobs-list").addEventListener("click", (e) => {
+  const id = e.target.dataset.job;
+  const action = e.target.dataset.jobAction;
+  if (!id || !action) return;
+  const job = store.get().jobs.items.find((j) => j.id === id);
+  if (!job) return;
+  if (action === "tailor") {
+    current = null;
+    $("#job-url").value = safeUrl(job.url);
+    $("#job-text").value = "";
+    $("#job-notes").value = job.resume ? `Start from my "${job.resume}" resume.` : "";
+    setStatus("");
+    setImportNote(`Loaded ${job.title} at ${job.company} from your job list. Click "Tailor my resume" to continue.`);
+    if (job.status === "new") store.update((s) => (s.jobs.items.find((j) => j.id === id).status = "saved"));
+    show("tailor");
+    return;
+  }
+  store.update((s) => (s.jobs.items.find((j) => j.id === id).status = action));
+  renderJobs();
+});
+
+$("#btn-jobs-csv").addEventListener("click", () => {
+  const cols = ["status", "fit", "title", "company", "location", "pay", "posted", "url", "resume", "why", "foundAt"];
+  // Quote every field, and keep spreadsheets from reading a field as a formula.
+  const cell = (v) => {
+    let t = Array.isArray(v) ? v.join("; ") : String(v ?? "");
+    if (/^[=+\-@]/.test(t)) t = "'" + t;
+    return `"${t.replace(/"/g, '""')}"`;
+  };
+  const rows = [cols.join(","), ...store.get().jobs.items.map((j) => cols.map((c) => cell(j[c])).join(","))];
+  const blob = new Blob([rows.join("\n")], { type: "text/csv" });
+  const a = Object.assign(document.createElement("a"), {
+    href: URL.createObjectURL(blob),
+    download: `hyr-jobs-${new Date().toISOString().slice(0, 10)}.csv`,
+  });
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+// Once a day: the first time HYR is opened on a new day, if the person turned it on.
+function maybeRunDailySearch() {
+  const s = store.get();
+  if (!s.jobs.prefs.autoDaily || !s.apiKey || !s.docs.some((d) => d.enabled)) return;
+  const last = s.jobs.lastRun ? new Date(s.jobs.lastRun).toDateString() : "";
+  if (last === new Date().toDateString()) return;
+  runJobSearch({ auto: true });
+}
+
 // ---------------- start ----------------
 
 function hydrate() {
@@ -500,6 +740,8 @@ function hydrate() {
   renderDocs();
   renderRepos();
   refreshSetupWarning();
+  hydrateJobPrefs();
+  renderJobs();
 }
 
 // ---------------- getting job text in ----------------
@@ -557,3 +799,4 @@ window.addEventListener("hashchange", () => {
 hydrate();
 applyImportedJob();
 show("tailor");
+maybeRunDailySearch();
