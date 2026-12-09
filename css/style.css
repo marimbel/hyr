@@ -149,3 +149,23 @@ details[open] > *:not(summary) { margin-top: 8px; }
 .job .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .job .actions button, .job .actions a.button { padding: 5px 10px; font-size: 13px; }
 a.button { display: inline-block; text-decoration: none; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: #fff; }
+
+/* Tracker */
+.app { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; margin-top: 10px; }
+.app-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.app h3 { margin: 0; font-size: 15px; }
+.app .meta { color: var(--muted); font-size: 13px; }
+.app p { margin: 6px 0; font-size: 14px; }
+.app select { width: auto; padding: 5px 8px; font-size: 13px; }
+.app input[type=date] { padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; }
+.app textarea { font-size: 13px; }
+.app .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }
+.app .controls a.button, .app .controls button { padding: 5px 10px; font-size: 13px; }
+.st { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--bg); color: var(--muted); }
+.st-applying { background: var(--warn-soft); color: var(--warn); }
+.st-applied { background: #e7f0fb; color: #1f4f8a; }
+.st-interview { background: #efe9fb; color: #5b3a96; }
+.st-offer { background: var(--accent-soft); color: var(--accent); }
+.st-closed { background: #fbe9e9; color: var(--danger); }
+#tracker-search { margin-top: 10px; }
+.actions .filebtn { display: inline-block; margin: 0; font-weight: 400; font-size: 14px; }

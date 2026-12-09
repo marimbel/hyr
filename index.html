@@ -14,6 +14,7 @@
     <nav>
       <button class="tab active" data-view="tailor">Tailor</button>
       <button class="tab" data-view="jobs">Jobs <span id="jobs-badge" class="badge hidden"></span></button>
+      <button class="tab" data-view="tracker">Tracker</button>
       <button class="tab" data-view="profile">My profile</button>
       <button class="tab" data-view="history">History</button>
       <button class="tab" data-view="settings">Settings</button>
@@ -139,6 +140,55 @@
           <button id="btn-jobs-csv" class="ghost">Download as CSV</button>
         </div>
         <div id="jobs-list"></div>
+      </div>
+    </section>
+
+    <!-- TRACKER -->
+    <section id="view-tracker" class="view no-print">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-top:0">
+          <h2 style="margin:0">Application tracker</h2>
+          <div class="actions">
+            <label class="ghost filebtn">Import CSV<input id="tracker-import" type="file" accept=".csv,text/csv" hidden></label>
+            <button id="btn-tracker-csv" class="ghost">Download as CSV</button>
+          </div>
+        </div>
+        <p class="hint">Every job you're considering or have applied to, in one place. Jobs you save or mark applied in the Jobs tab show up here, and you can import a spreadsheet tracker as CSV (Company, Role, Location, Pay, Resume to send, Status, Why it fits, Posting, plus Applied and Notes if you have them).</p>
+        <div id="tracker-summary" class="tags" style="margin:8px 0"></div>
+        <nav class="subtabs" id="tracker-filter" style="margin:8px 0 0">
+          <button class="subtab active" data-filter="all">All</button>
+          <button class="subtab" data-filter="review">To review</button>
+          <button class="subtab" data-filter="applying">Applying</button>
+          <button class="subtab" data-filter="applied">Applied</button>
+          <button class="subtab" data-filter="interview">Interview</button>
+          <button class="subtab" data-filter="offer">Offer</button>
+          <button class="subtab" data-filter="closed">Closed / Rejected</button>
+        </nav>
+        <input id="tracker-search" type="text" placeholder="Search company, role, location or notes">
+        <div id="tracker-status" class="status hidden"></div>
+        <div id="tracker-list"></div>
+      </div>
+
+      <div class="card">
+        <details id="tracker-add">
+          <summary>Add a job by hand</summary>
+          <div class="row">
+            <input id="ta-company" type="text" placeholder="Company">
+            <input id="ta-role" type="text" placeholder="Role">
+          </div>
+          <div class="row">
+            <input id="ta-location" type="text" placeholder="Location">
+            <input id="ta-pay" type="text" placeholder="Pay (optional)">
+          </div>
+          <input id="ta-url" type="url" placeholder="Posting link (optional)" style="margin-top:8px">
+          <div class="row">
+            <input id="ta-resume" type="text" placeholder="Resume to send (optional)" list="ta-resume-list">
+            <datalist id="ta-resume-list"></datalist>
+            <select id="ta-status" style="flex:1;min-width:160px"></select>
+          </div>
+          <textarea id="ta-why" rows="2" placeholder="Why it fits (optional)" style="margin-top:8px"></textarea>
+          <div class="row"><button id="btn-ta-add" class="primary">Add to tracker</button></div>
+        </details>
       </div>
     </section>
 

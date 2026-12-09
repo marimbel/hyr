@@ -10,7 +10,19 @@ const empty = () => ({
   extraNotes: "",
   history: [],       // { id, createdAt, jobTitle, company, jobUrl, result }
   jobs: emptyJobs(),
+  tracker: [],       // applications: { id, key, company, role, location, pay, resume, status, why, url, appliedAt, notes, addedAt, updatedAt }
 });
+
+// Application tracker statuses, in pipeline order. Same as the spreadsheet tracker.
+export const TRACKER_STATUSES = [
+  ["review", "To review"],
+  ["applying", "Applying"],
+  ["applied", "Applied"],
+  ["interview", "Interview"],
+  ["offer", "Offer"],
+  ["closed", "Closed / Rejected"],
+];
+const TRACKER_KEYS = TRACKER_STATUSES.map(([k]) => k);
 
 // Daily job finder: search preferences, when it last ran, and what it found.
 function emptyJobs() {
@@ -31,7 +43,7 @@ function load() {
     const parsed = JSON.parse(raw);
     const jobs = { ...emptyJobs(), ...(parsed.jobs || {}) };
     jobs.prefs = { ...emptyJobs().prefs, ...(jobs.prefs || {}) };
-    return { ...empty(), ...parsed, jobs };
+    return { ...empty(), ...parsed, jobs, tracker: Array.isArray(parsed.tracker) ? parsed.tracker : [] };
   } catch {
     return empty();
   }
@@ -133,7 +145,33 @@ export function sanitizeState(data) {
       ...(typeof h?.editedHtml === "string" ? { editedHtml: text(h.editedHtml) } : {}),
     })),
     jobs: sanitizeJobs(d.jobs),
+    tracker: sanitizeTracker(d.tracker),
   };
+}
+
+export function sanitizeTrackerEntry(x) {
+  const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : "");
+  const now = new Date().toISOString();
+  return {
+    id: safeId(x?.id),
+    key: text(x?.key, 600),
+    company: text(x?.company, 300),
+    role: text(x?.role, 300),
+    location: text(x?.location, 300),
+    pay: text(x?.pay, 200),
+    resume: text(x?.resume, 200),
+    status: TRACKER_KEYS.includes(x?.status) ? x.status : "review",
+    why: text(x?.why, 1500),
+    url: /^https?:\/\//.test(x?.url) ? text(x.url, 2000) : "",
+    appliedAt: date(x?.appliedAt),
+    notes: text(x?.notes, 5000),
+    addedAt: isNaN(Date.parse(x?.addedAt)) ? now : text(x.addedAt, 40),
+    updatedAt: isNaN(Date.parse(x?.updatedAt)) ? now : text(x.updatedAt, 40),
+  };
+}
+
+function sanitizeTracker(t) {
+  return list(t).slice(0, 2000).map(sanitizeTrackerEntry);
 }
 
 function sanitizeJobs(j) {

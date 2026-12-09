@@ -7,12 +7,19 @@ Tailor your resume to any job posting with Claude, right from GitHub Pages.
 - It suggests 3 projects you could build to prove the job's main responsibilities, with build steps and a resume bullet for when you finish.
 - Edit the result in the page, then download it as a one-page PDF.
 - **Jobs:** find new postings that fit your resumes every day, scored against your background, with one click to tailor for any of them.
+- **Tracker:** keep track of every job you're considering or have applied to, from To review through Offer.
 
 ## Daily job finder
 
 Open the **Jobs** tab, set your target roles (or leave them blank and HYR picks from your resumes), locations and seniority, and click **Find jobs now**. Turn on **Search once a day** and HYR runs a new search the first time you open it each day.
 
 Each search makes two Claude calls with your key. The first uses the web search tool to find open postings that fit your resumes, repos and notes, preferring the employer's own posting page and skipping anything you've already seen. The second scores each posting against your background (fit score, why you fit, gaps, and which of your resumes to start from). New finds land in **New**. From there you can open the posting, click **Tailor my resume** to load it into the Tailor page, or mark it **Saved**, **Applied** or **Hidden**. **Download as CSV** exports the whole list for a spreadsheet tracker.
+
+Jobs you **Save** go into the Tracker as To review, **Tailor my resume** moves them to Applying, and **Mark applied** moves them to Applied. Later searches skip anything already in your tracker.
+
+## Application tracker
+
+The **Tracker** tab lists every job you're considering or have applied to, with the same columns as a spreadsheet tracker: company, role, location, pay, resume to send, status, why it fits and the posting link, plus the date you applied and your notes. Filter by status (To review, Applying, Applied, Interview, Offer, Closed / Rejected), search, change a status from its dropdown (moving a job to Applied fills in today's date), open the posting, or jump to Tailor. **Import CSV** reads a spreadsheet export with those column names (re-importing updates jobs you already have instead of adding duplicates), and **Download as CSV** exports the tracker. Add one by hand at the bottom.
 
 Because HYR has no server, the daily search runs when you open the page, not at a set time. A search costs about the same as one or two tailored resumes. Always check that a posting is still open before applying.
 
