@@ -89,7 +89,7 @@ const RESULT_SCHEMA = obj({
   resume: obj({
     name: str,
     contact_line: { ...str, description: "Contact details from the candidate's resume, separated by ' | '. Write links as full URLs without https://, e.g. linkedin.com/in/name" },
-    summary_heading: { ...str, description: "e.g. SUMMARY or PROFILE" },
+    summary_heading: { ...str, description: "Always SUMMARY (kept for older saved results)" },
     summary: str,
     skills: { type: "array", items: obj({ category: str, items: str }) },
     sections_order: {
@@ -145,6 +145,15 @@ Writing the resume:
 - Put sections in the order that best sells the candidate for this role (e.g. projects before experience for a software role where projects are the strongest proof).
 - GitHub repos with no description or README are weak evidence: mention them only if the repo name, language, and other material make clear what they are.
 - Keep the candidate's contact line, adding their GitHub and portfolio links if they appear in the material.
+
+Making it pass applicant tracking systems (ATS):
+- Mirror the posting's exact words for skills, tools and duties the candidate truly has (e.g. if it says "machine learning" and the resume says "ML", write "machine learning (ML)" once). Put the most important ones in the summary, the skills list and the bullets that prove them.
+- Spell out an acronym the first time it appears, followed by the acronym in parentheses, unless the posting only uses the acronym.
+- Use plain text: no emoji, icons, symbols, tables, columns or text boxes. Use plain hyphens or commas, never decorative characters.
+- Write every date range the same way, "Mon YYYY – Mon YYYY" or "Mon YYYY – Present", converting the format but never changing the dates themselves.
+- Write the job title and employer for each role exactly as the candidate held them, with no extra words, so the ATS can read them as fields.
+- In the contact line, write city and state, phone, email and links as plain text separated by " | ", with links as domain/path (e.g. github.com/name), never as words like "GitHub".
+- summary_heading is always "SUMMARY".
 
 Project ideas (only when asked): suggest 3 projects the candidate does not already have that would directly demonstrate the job's main responsibilities. Make them realistic for this person's current skills and finishable alone, prefer the tools the job lists, and give 4-7 concrete build steps. The resume bullet is a draft for after they finish, never something to add now. Never add project ideas to the resume itself.`;
 

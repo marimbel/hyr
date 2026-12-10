@@ -321,30 +321,30 @@ function renderResume(r) {
   const section = {
     experience: () =>
       r.experience.length
-        ? `<h2>Experience</h2>` +
+        ? `<h2>EXPERIENCE</h2>` +
           r.experience
             .map(
-              (x) => `<div class="entry-head"><span>${esc(x.title)} — ${esc(x.company)}${x.location ? ` | ${esc(x.location)}` : ""}</span><span class="when">${esc(x.dates)}</span></div>
+              (x) => `<div class="entry-head"><span>${esc(x.title)} | ${esc(x.company)}${x.location ? ` | ${esc(x.location)}` : ""}${x.dates ? `<span class="when"> | ${esc(x.dates)}</span>` : ""}</span></div>
                 <ul>${x.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`
             )
             .join("")
         : "",
     projects: () =>
       r.projects.length
-        ? `<h2>Projects</h2>` +
+        ? `<h2>PROJECTS</h2>` +
           r.projects
             .map(
-              (p) => `<div class="entry-head"><span>${esc(p.name)}${p.context ? ` | <span style="font-weight:400">${esc(p.context)}</span>` : ""}</span><span class="when">${esc(p.dates)}</span></div>
+              (p) => `<div class="entry-head"><span>${esc(p.name)}${p.context ? ` | <span style="font-weight:400">${esc(p.context)}</span>` : ""}${p.dates ? `<span class="when"> | ${esc(p.dates)}</span>` : ""}</span></div>
                 <ul>${p.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>`
             )
             .join("")
         : "",
     education: () =>
       r.education.length
-        ? `<h2>Education</h2>` +
+        ? `<h2>EDUCATION</h2>` +
           r.education
             .map(
-              (ed) => `<div class="entry-head"><span>${esc(ed.school)} — <span style="font-weight:400">${esc(ed.degree)}${ed.location ? ` | ${esc(ed.location)}` : ""}</span></span><span class="when">${esc(ed.dates)}</span></div>`
+              (ed) => `<div class="entry-head"><span>${esc(ed.school)} | <span style="font-weight:400">${esc(ed.degree)}${ed.location ? ` | ${esc(ed.location)}` : ""}</span>${ed.dates ? `<span class="when"> | ${esc(ed.dates)}</span>` : ""}</span></div>`
             )
             .join("")
         : "",
@@ -353,12 +353,12 @@ function renderResume(r) {
   return `
     <h1>${esc(r.name)}</h1>
     <p class="contact">${linkify(r.contact_line)}</p>
-    <h2>${esc(r.summary_heading || "Summary")}</h2>
+    <h2>SUMMARY</h2>
     <p>${esc(r.summary)}</p>
-    <h2>Skills</h2>
+    <h2>SKILLS</h2>
     <div class="skills">${r.skills.map((sk) => `<p><b>${esc(sk.category)}:</b> ${esc(sk.items)}</p>`).join("")}</div>
     ${order.map((k) => section[k]()).join("")}
-    ${r.additional ? `<p style="margin-top:6px"><b>Additional:</b> ${esc(r.additional)}</p>` : ""}`;
+    ${r.additional ? `<h2>ADDITIONAL INFORMATION</h2><p>${esc(r.additional)}</p>` : ""}`;
 }
 
 function renderProjects(ideas) {
@@ -438,7 +438,18 @@ $("#resume").addEventListener("input", () => {
   current.editedHtml = html;
 });
 
-$("#btn-print").addEventListener("click", () => window.print());
+// The PDF's file name comes from the page title, and ATS uploads read it: use "First-Last-Resume-Company".
+function resumeFileName() {
+  const r = current?.result;
+  const part = (t) => String(t || "").normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-");
+  return [part(r?.resume?.name), "Resume", part(r?.job?.company)].filter(Boolean).join("-") || "Resume";
+}
+$("#btn-print").addEventListener("click", () => {
+  const before = document.title;
+  document.title = resumeFileName();
+  window.addEventListener("afterprint", () => (document.title = before), { once: true });
+  window.print();
+});
 $("#btn-back").addEventListener("click", () => {
   setImportNote("");
   current = null;
