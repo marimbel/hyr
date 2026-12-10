@@ -13,6 +13,8 @@
     <div class="brand">HY<span>R</span></div>
     <nav>
       <button class="tab active" data-view="tailor">Tailor</button>
+      <button class="tab" data-view="jobs">Jobs <span id="jobs-badge" class="badge hidden"></span></button>
+      <button class="tab" data-view="tracker">Tracker</button>
       <button class="tab" data-view="profile">My profile</button>
       <button class="tab" data-view="history">History</button>
       <button class="tab" data-view="settings">Settings</button>
@@ -87,6 +89,107 @@
       <div class="pane no-print" id="pane-projects"></div>
       <div class="pane no-print" id="pane-match"></div>
       <div class="pane no-print" id="pane-changes"></div>
+    </section>
+
+    <!-- JOBS -->
+    <section id="view-jobs" class="view no-print">
+      <div class="card">
+        <h2>Find new jobs that fit you</h2>
+        <p class="hint">HYR reads your resumes, GitHub repos and notes, searches the web for open postings that fit, and scores each one against your background. Each search uses your API key and costs about the same as one or two tailored resumes.</p>
+        <label for="jobs-roles">Target roles (one per line)</label>
+        <textarea id="jobs-roles" rows="4" placeholder="Leave blank and HYR picks from your resumes. e.g.&#10;AI agent engineer&#10;Machine learning engineer, new grad&#10;Robotics test engineer"></textarea>
+        <label for="jobs-locations">Locations</label>
+        <input id="jobs-locations" type="text" placeholder="e.g. SF Bay Area: San Francisco to San Jose and the East Bay, or remote">
+        <div class="row">
+          <div style="flex:1;min-width:160px">
+            <label for="jobs-level">Seniority</label>
+            <select id="jobs-level">
+              <option value="entry">Entry level / new grad</option>
+              <option value="mid">Mid level</option>
+              <option value="any">Any level</option>
+            </select>
+          </div>
+          <div style="flex:1;min-width:160px">
+            <label for="jobs-per-run">Postings per search</label>
+            <select id="jobs-per-run">
+              <option value="5">5</option>
+              <option value="10">10</option>
+              <option value="15">15</option>
+              <option value="20">20</option>
+            </select>
+          </div>
+        </div>
+        <label for="jobs-exclude">Leave out (optional)</label>
+        <input id="jobs-exclude" type="text" placeholder="e.g. defense, unpaid internships, companies I already applied to">
+        <label class="check"><input id="jobs-auto" type="checkbox"> Search once a day, the first time I open HYR that day</label>
+        <div class="row">
+          <button id="btn-find-jobs" class="primary">Find jobs now</button>
+          <span id="jobs-last-run" class="hint"></span>
+        </div>
+        <div id="jobs-status" class="status hidden"></div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-top:0">
+          <nav class="subtabs" id="jobs-filter" style="margin:0;border:none;padding:0">
+            <button class="subtab active" data-filter="new">New</button>
+            <button class="subtab" data-filter="saved">Saved</button>
+            <button class="subtab" data-filter="applied">Applied</button>
+            <button class="subtab" data-filter="hidden">Hidden</button>
+          </nav>
+          <button id="btn-jobs-csv" class="ghost">Download as CSV</button>
+        </div>
+        <div id="jobs-list"></div>
+      </div>
+    </section>
+
+    <!-- TRACKER -->
+    <section id="view-tracker" class="view no-print">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-top:0">
+          <h2 style="margin:0">Application tracker</h2>
+          <div class="actions">
+            <label class="ghost filebtn">Import CSV<input id="tracker-import" type="file" accept=".csv,text/csv" hidden></label>
+            <button id="btn-tracker-csv" class="ghost">Download as CSV</button>
+          </div>
+        </div>
+        <p class="hint">Every job you're considering or have applied to, in one place. Jobs you save or mark applied in the Jobs tab show up here, and you can import a spreadsheet tracker as CSV (Company, Role, Location, Pay, Resume to send, Status, Why it fits, Posting, plus Applied and Notes if you have them).</p>
+        <div id="tracker-summary" class="tags" style="margin:8px 0"></div>
+        <nav class="subtabs" id="tracker-filter" style="margin:8px 0 0">
+          <button class="subtab active" data-filter="all">All</button>
+          <button class="subtab" data-filter="review">To review</button>
+          <button class="subtab" data-filter="applying">Applying</button>
+          <button class="subtab" data-filter="applied">Applied</button>
+          <button class="subtab" data-filter="interview">Interview</button>
+          <button class="subtab" data-filter="offer">Offer</button>
+          <button class="subtab" data-filter="closed">Closed / Rejected</button>
+        </nav>
+        <input id="tracker-search" type="text" placeholder="Search company, role, location or notes">
+        <div id="tracker-status" class="status hidden"></div>
+        <div id="tracker-list"></div>
+      </div>
+
+      <div class="card">
+        <details id="tracker-add">
+          <summary>Add a job by hand</summary>
+          <div class="row">
+            <input id="ta-company" type="text" placeholder="Company">
+            <input id="ta-role" type="text" placeholder="Role">
+          </div>
+          <div class="row">
+            <input id="ta-location" type="text" placeholder="Location">
+            <input id="ta-pay" type="text" placeholder="Pay (optional)">
+          </div>
+          <input id="ta-url" type="url" placeholder="Posting link (optional)" style="margin-top:8px">
+          <div class="row">
+            <input id="ta-resume" type="text" placeholder="Resume to send (optional)" list="ta-resume-list">
+            <datalist id="ta-resume-list"></datalist>
+            <select id="ta-status" style="flex:1;min-width:160px"></select>
+          </div>
+          <textarea id="ta-why" rows="2" placeholder="Why it fits (optional)" style="margin-top:8px"></textarea>
+          <div class="row"><button id="btn-ta-add" class="primary">Add to tracker</button></div>
+        </details>
+      </div>
     </section>
 
     <!-- PROFILE -->
