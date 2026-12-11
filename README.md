@@ -69,7 +69,7 @@ Signed-in users appear under *Authentication → Users*, and their profile docum
 
 ## Hosting on GitHub Pages
 
-Repo **Settings → Pages → Build and deployment → Deploy from a branch → `main` / root**. The site appears at `https://<username>.github.io/resumatch/`.
+Repo **Settings → Pages → Build and deployment → Deploy from a branch → `main` / root**. The site appears at `https://<username>.github.io/hyr/`.
 
 ## How it works
 
