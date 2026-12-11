@@ -8,31 +8,27 @@ const empty = () => ({
   docs: [],          // { id, name, text, enabled }
   github: { user: "", includeForks: false, repos: [], loadedAt: null },
   extraNotes: "",
+  skills: [],        // { name, from: [repo names] } skills you confirmed, e.g. picked from your GitHub projects
   history: [],       // { id, createdAt, jobTitle, company, jobUrl, result }
-  jobs: emptyJobs(),
-  tracker: [],       // applications: { id, key, company, role, location, pay, resume, status, why, url, appliedAt, notes, addedAt, updatedAt }
+  jobs: [],          // tracker: { id, company, title, url, location, salary, notes, status, appliedAt, events: [{ status, at }], historyId }
+  leads: emptyLeads(),
 });
 
-// Application tracker statuses, in pipeline order. Same as the spreadsheet tracker.
-export const TRACKER_STATUSES = [
-  ["review", "To review"],
-  ["applying", "Applying"],
-  ["applied", "Applied"],
-  ["interview", "Interview"],
-  ["offer", "Offer"],
-  ["closed", "Closed / Rejected"],
-];
-const TRACKER_KEYS = TRACKER_STATUSES.map(([k]) => k);
+export const LEAD_COUNTS = [25, 50, 75, 100];
+export const JOB_STATUSES = ["saved", "applied", "interview", "offer", "hired", "closed"];
 
-// Daily job finder: search preferences, when it last ran, and what it found.
-function emptyJobs() {
+function emptyLeads() {
   return {
-    prefs: { roles: "", locations: "", level: "entry", exclude: "", perRun: 10, autoDaily: false },
-    lastRun: null,     // ISO time of the last finished search
-    items: [],         // { id, key, foundAt, title, company, location, pay, posted, url, summary, fit, why, gaps, resume, status }
+    perDay: 25,
+    keywords: "",      // target roles, comma separated
+    locations: "",     // places, comma separated ("Remote" works)
+    onlyMatches: true,
+    boards: [],        // { type: greenhouse|lever|ashby, slug, name }
+    lastRun: "",       // local date YYYY-MM-DD of the last daily fetch
+    items: [],         // { id, title, company, location, team, url, posted, source, match, addedOn }
+    seen: [],          // ids already shown, so a job is never a "new lead" twice
   };
 }
-export const JOB_STATUSES = ["new", "saved", "applied", "hidden"];
 
 let state = load();
 
@@ -40,10 +36,8 @@ function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return empty();
-    const parsed = JSON.parse(raw);
-    const jobs = { ...emptyJobs(), ...(parsed.jobs || {}) };
-    jobs.prefs = { ...emptyJobs().prefs, ...(jobs.prefs || {}) };
-    return { ...empty(), ...parsed, jobs, tracker: Array.isArray(parsed.tracker) ? parsed.tracker : [] };
+    const saved = JSON.parse(raw);
+    return { ...empty(), ...saved, leads: { ...emptyLeads(), ...(saved.leads || {}) } };
   } catch {
     return empty();
   }
@@ -62,11 +56,8 @@ function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch (err) {
-    // Storage full: drop hidden and old job finds, then the oldest history entries, and retry once.
-    if (state.jobs.items.length > 50) {
-      state.jobs.items = state.jobs.items.filter((j) => j.status !== "hidden").slice(0, 50);
-      localStorage.setItem(KEY, JSON.stringify(state));
-    } else if (state.history.length > 1) {
+    // Storage full: drop the oldest history entries and retry once.
+    if (state.history.length > 1) {
       state.history = state.history.slice(0, Math.ceil(state.history.length / 2));
       localStorage.setItem(KEY, JSON.stringify(state));
     } else {
@@ -86,7 +77,7 @@ export function exportJson({ includeKey = false } = {}) {
 // from a file.
 const text = (v, max = 200000) => (typeof v === "string" ? v.slice(0, max) : v == null ? "" : String(v).slice(0, max));
 const list = (v) => (Array.isArray(v) ? v : []);
-const safeId = (v) => (/^[a-z0-9]{1,40}$/i.test(v) ? v : uid());
+const safeId = (v) => (typeof v === "string" && /^[a-z0-9]{1,40}$/i.test(v) ? v : uid());
 const MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
 
 function cleanResult(r) {
@@ -107,6 +98,72 @@ function cleanResult(r) {
   return walk(r);
 }
 
+export function cleanSkills(v) {
+  const seen = new Set();
+  return list(v)
+    .map((x) => ({ name: text(typeof x === "string" ? x : x?.name, 80).trim(), from: list(x?.from).map((f) => text(f, 200)).slice(0, 50) }))
+    .filter((x) => x.name && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase()))
+    .slice(0, 200);
+}
+
+const httpsUrl = (v) => (/^https:\/\//i.test(v) ? text(v, 2000) : "");
+const isoDate = (v) => (typeof v === "string" && !isNaN(Date.parse(v)) ? v.slice(0, 40) : "");
+const dayStr = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+
+export function cleanJob(j) {
+  const status = JOB_STATUSES.includes(j?.status) ? j.status : "saved";
+  return {
+    id: safeId(j?.id),
+    company: text(j?.company, 120).trim(),
+    title: text(j?.title, 200).trim(),
+    url: /^https?:\/\//i.test(j?.url) ? text(j.url, 2000) : "",
+    location: text(j?.location, 160),
+    salary: text(j?.salary, 80),
+    notes: text(j?.notes, 4000),
+    status,
+    appliedAt: dayStr(j?.appliedAt),
+    createdAt: isoDate(j?.createdAt) || new Date().toISOString(),
+    events: list(j?.events)
+      .filter((e) => JOB_STATUSES.includes(e?.status) && isoDate(e?.at))
+      .map((e) => ({ status: e.status, at: e.at.slice(0, 40) }))
+      .slice(-50),
+    historyId: typeof j?.historyId === "string" && /^[a-z0-9]{1,40}$/i.test(j.historyId) ? j.historyId : "",
+    leadId: text(j?.leadId, 300),
+  };
+}
+
+function cleanLeads(l) {
+  const d = l && typeof l === "object" ? l : {};
+  const SRC = ["greenhouse", "lever", "ashby"];
+  return {
+    perDay: LEAD_COUNTS.includes(d.perDay) ? d.perDay : 25,
+    keywords: text(d.keywords, 1000),
+    locations: text(d.locations, 500),
+    onlyMatches: d.onlyMatches !== false,
+    boards: list(d.boards)
+      .filter((b) => SRC.includes(b?.type) && /^[A-Za-z0-9._-]{1,80}$/.test(b?.slug))
+      .map((b) => ({ type: b.type, slug: b.slug, name: text(b?.name, 120) }))
+      .slice(0, 200),
+    lastRun: dayStr(d.lastRun),
+    items: list(d.items)
+      .map((x) => ({
+        id: text(x?.id, 300),
+        title: text(x?.title, 200),
+        company: text(x?.company, 120),
+        location: text(x?.location, 160),
+        team: text(x?.team, 120),
+        url: httpsUrl(x?.url),
+        posted: isoDate(x?.posted),
+        source: SRC.includes(x?.source) ? x.source : "",
+        match: Number.isFinite(x?.match) ? Math.round(x.match) : 0,
+        addedOn: dayStr(x?.addedOn),
+      }))
+      .filter((x) => x.id && x.title && x.url)
+      .slice(0, 1500),
+    seen: list(d.seen).map((x) => text(x, 300)).slice(-20000),
+  };
+}
+
 export function sanitizeState(data) {
   const d = data && typeof data === "object" ? data : {};
   const gh = d.github && typeof d.github === "object" ? d.github : {};
@@ -124,6 +181,8 @@ export function sanitizeState(data) {
         description: text(r?.description, 1000),
         language: text(r?.language, 100),
         topics: list(r?.topics).map((t) => text(t, 100)),
+        languages: list(r?.languages).map((t) => text(t, 40)).slice(0, 30),
+        skills: list(r?.skills).map((t) => text(t, 80)).slice(0, 30),
         fork: r?.fork === true,
         updated: text(r?.updated, 40),
         readme: text(r?.readme, 5000),
@@ -132,6 +191,7 @@ export function sanitizeState(data) {
       loadedAt: text(gh.loadedAt, 40) || null,
     },
     extraNotes: text(d.extraNotes),
+    skills: cleanSkills(d.skills),
     history: list(d.history).map((h) => ({
       id: safeId(h?.id),
       createdAt: isNaN(Date.parse(h?.createdAt)) ? new Date().toISOString() : text(h.createdAt, 40),
@@ -144,67 +204,8 @@ export function sanitizeState(data) {
       result: cleanResult(h?.result),
       ...(typeof h?.editedHtml === "string" ? { editedHtml: text(h.editedHtml) } : {}),
     })),
-    jobs: sanitizeJobs(d.jobs),
-    tracker: sanitizeTracker(d.tracker),
-  };
-}
-
-export function sanitizeTrackerEntry(x) {
-  const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : "");
-  const now = new Date().toISOString();
-  return {
-    id: safeId(x?.id),
-    key: text(x?.key, 600),
-    company: text(x?.company, 300),
-    role: text(x?.role, 300),
-    location: text(x?.location, 300),
-    pay: text(x?.pay, 200),
-    resume: text(x?.resume, 200),
-    status: TRACKER_KEYS.includes(x?.status) ? x.status : "review",
-    why: text(x?.why, 1500),
-    url: /^https?:\/\//.test(x?.url) ? text(x.url, 2000) : "",
-    appliedAt: date(x?.appliedAt),
-    notes: text(x?.notes, 5000),
-    addedAt: isNaN(Date.parse(x?.addedAt)) ? now : text(x.addedAt, 40),
-    updatedAt: isNaN(Date.parse(x?.updatedAt)) ? now : text(x.updatedAt, 40),
-  };
-}
-
-function sanitizeTracker(t) {
-  return list(t).slice(0, 2000).map(sanitizeTrackerEntry);
-}
-
-function sanitizeJobs(j) {
-  const d = j && typeof j === "object" ? j : {};
-  const p = d.prefs && typeof d.prefs === "object" ? d.prefs : {};
-  const base = emptyJobs();
-  return {
-    prefs: {
-      roles: text(p.roles, 2000),
-      locations: text(p.locations, 500),
-      level: ["entry", "mid", "any"].includes(p.level) ? p.level : base.prefs.level,
-      exclude: text(p.exclude, 1000),
-      perRun: Math.min(20, Math.max(3, Number(p.perRun) || base.prefs.perRun)),
-      autoDaily: p.autoDaily === true,
-    },
-    lastRun: isNaN(Date.parse(d.lastRun)) ? null : text(d.lastRun, 40),
-    items: list(d.items).slice(0, 500).map((x) => ({
-      id: safeId(x?.id),
-      key: text(x?.key, 600),
-      foundAt: isNaN(Date.parse(x?.foundAt)) ? new Date().toISOString() : text(x.foundAt, 40),
-      title: text(x?.title, 300),
-      company: text(x?.company, 300),
-      location: text(x?.location, 300),
-      pay: text(x?.pay, 200),
-      posted: text(x?.posted, 100),
-      url: /^https?:\/\//.test(x?.url) ? text(x.url, 2000) : "",
-      summary: text(x?.summary, 1000),
-      fit: Math.min(100, Math.max(0, Math.round(Number(x?.fit) || 0))),
-      why: text(x?.why, 1500),
-      gaps: list(x?.gaps).slice(0, 20).map((g) => text(g, 300)),
-      resume: text(x?.resume, 200),
-      status: JOB_STATUSES.includes(x?.status) ? x.status : "new",
-    })),
+    jobs: list(d.jobs).map(cleanJob).filter((j) => j.company || j.title).slice(0, 2000),
+    leads: cleanLeads(d.leads),
   };
 }
 

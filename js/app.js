@@ -1,8 +1,10 @@
 import * as store from "./store.js";
 import { loadRepos } from "./github.js";
-import { fetchJobPosting, tailorResume, scoutJobs, scoreJobs, buildCandidateBlock } from "./claude.js";
+import { fetchJobPosting, tailorResume } from "./claude.js";
 import { sanitizeHtml } from "./sanitize.js";
-import { bookmarkletHref, readImportedJob, blockingSite } from "./jobimport.js";
+import { learnMoreUrl, courseSearchUrl, detectSkills } from "./skills.js";
+import * as account from "./account.js";
+import * as tracker from "./tracker.js";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -20,8 +22,8 @@ function show(view) {
   $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === tabView));
   if (view === "tailor") refreshSetupWarning();
   if (view === "history") renderHistory();
-  if (view === "jobs") renderJobs();
-  if (view === "tracker") renderTracker();
+  if (view === "tracker") tracker.renderTracker();
+  if (view === "leads") tracker.renderLeads();
   window.scrollTo(0, 0);
 }
 
@@ -49,7 +51,8 @@ function refreshSetupWarning() {
   const repos = s.github.repos.filter((r) => r.enabled).length;
   $("#profile-summary").textContent =
     `Using ${docs} resume${docs === 1 ? "" : "s"}` +
-    (repos ? ` and ${repos} GitHub repo${repos === 1 ? "" : "s"}` : "") +
+    (repos ? `, ${repos} GitHub repo${repos === 1 ? "" : "s"}` : "") +
+    (s.skills.length ? `, ${s.skills.length} confirmed skill${s.skills.length === 1 ? "" : "s"}` : "") +
     (s.extraNotes.trim() ? ", plus your extra notes." : ".");
 }
 
@@ -143,17 +146,57 @@ function alertInline(msg) {
 
 // ---------------- profile: GitHub ----------------
 
+let githubToken = ""; // from linking GitHub; memory only, never saved
+
+const mySkillSet = () => new Set(store.get().skills.map((sk) => sk.name.toLowerCase()));
+const learnLink = (skill, label = "Learn more") =>
+  `<a href="${esc(learnMoreUrl(skill))}" target="_blank" rel="noopener noreferrer" title="Learn more about ${esc(skill)}">${esc(label)}</a>`;
+
+// Repos saved before skills existed get theirs worked out on the fly.
+const repoSkills = (r) => (r.skills?.length ? r.skills : detectSkills(r));
+
 function renderRepos() {
   const { repos } = store.get().github;
+  const mine = mySkillSet();
   $("#repo-list").innerHTML = repos
-    .map(
-      (r) => `<li>
+    .map((r, i) => {
+      const skills = repoSkills(r);
+      const chips = skills
+        .map(
+          (sk) =>
+            `<button class="chip-toggle ${mine.has(sk.toLowerCase()) ? "on" : ""}" data-repo-skill="${esc(sk)}" data-repo-idx="${i}" title="${mine.has(sk.toLowerCase()) ? "In My skills. Click to remove." : "Click to add to My skills"}">${mine.has(sk.toLowerCase()) ? "✓ " : "+ "}${esc(sk)}</button>`
+        )
+        .join("");
+      return `<li>
         <label class="check grow"><input type="checkbox" data-toggle-repo="${esc(r.name)}" ${r.enabled ? "checked" : ""}>
           <span class="grow"><a href="${/^https:\/\/github\.com\//.test(r.url) ? esc(r.url) : "#"}" target="_blank" rel="noopener noreferrer">${esc(r.name)}</a>
           <span class="meta">${esc(r.language || "")}${r.description ? " · " + esc(r.description) : ""}${r.readme ? " · has README" : " · no README"}</span></span></label>
-      </li>`
-    )
+        <div class="repo-skills">${
+          skills.length
+            ? `<span class="meta">Skills:</span> ${chips} <button class="link" data-repo-all="${i}">Add all</button>`
+            : `<span class="meta">No skills detected. Add a README or topics to this repo, or add skills by hand below.</span>`
+        }</div>
+      </li>`;
+    })
     .join("");
+}
+
+function addSkills(names, repoName) {
+  store.update((s) => {
+    for (const name of names) {
+      const clean = String(name).trim().slice(0, 80);
+      if (!clean) continue;
+      let sk = s.skills.find((x) => x.name.toLowerCase() === clean.toLowerCase());
+      if (!sk) s.skills.push((sk = { name: clean, from: [] }));
+      if (repoName && !sk.from.includes(repoName)) sk.from.push(repoName);
+    }
+  });
+  skillsChanged();
+}
+
+function removeSkill(name) {
+  store.update((s) => (s.skills = s.skills.filter((x) => x.name.toLowerCase() !== String(name).toLowerCase())));
+  skillsChanged();
 }
 
 $("#repo-list").addEventListener("change", (e) => {
@@ -161,24 +204,183 @@ $("#repo-list").addEventListener("change", (e) => {
   if (name) store.update((s) => (s.github.repos.find((r) => r.name === name).enabled = e.target.checked));
 });
 
-$("#btn-gh").addEventListener("click", async () => {
-  const user = $("#gh-user").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/.*$/, "");
-  if (!user) return;
+$("#repo-list").addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-repo-skill]");
+  const all = e.target.closest("[data-repo-all]");
+  if (chip) {
+    const repo = store.get().github.repos[Number(chip.dataset.repoIdx)];
+    const sk = chip.dataset.repoSkill;
+    if (mySkillSet().has(sk.toLowerCase())) removeSkill(sk);
+    else addSkills([sk], repo?.name);
+  }
+  if (all) {
+    const repo = store.get().github.repos[Number(all.dataset.repoAll)];
+    if (repo) addSkills(repoSkills(repo), repo.name);
+  }
+});
+
+async function loadGitHub(user) {
   const btn = $("#btn-gh");
   btn.disabled = true;
   btn.textContent = "Loading...";
   try {
     const includeForks = $("#gh-forks").checked;
-    const repos = await loadRepos(user, { includeForks });
+    const repos = await loadRepos(user, { includeForks, token: githubToken });
     store.update((s) => (s.github = { user, includeForks, repos, loadedAt: new Date().toISOString() }));
     $("#gh-user").value = user;
     renderRepos();
+    refreshSetupWarning();
   } catch (err) {
     $("#repo-list").innerHTML = `<li class="meta" style="color:var(--danger)">${esc(err.message)}</li>`;
   } finally {
     btn.disabled = false;
     btn.textContent = "Load repos";
   }
+}
+
+$("#btn-gh").addEventListener("click", async () => {
+  const user = $("#gh-user").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\/.*$/, "").replace(/[^a-z0-9-]/gi, "");
+  if (!user) return;
+  await loadGitHub(user);
+  if (account.user()) account.saveProfile({ githubUser: user }).catch(() => {});
+});
+
+$("#btn-gh-link").addEventListener("click", async () => {
+  const status = $("#gh-link-status");
+  if (!account.user()) {
+    try {
+      status.textContent = "Sign in with Google first...";
+      await account.signInWithGoogle();
+    } catch (err) {
+      status.textContent = err.message;
+      return;
+    }
+  }
+  try {
+    status.textContent = "Waiting for GitHub...";
+    const { username, token } = await account.linkGitHub();
+    githubToken = token;
+    status.textContent = `Linked as ${username}. Loading your repos...`;
+    await loadGitHub(username);
+    status.textContent = `Linked as ${username}.`;
+    renderAccount();
+  } catch (err) {
+    status.textContent = err.message;
+  }
+});
+
+// ---------------- profile: my skills ----------------
+
+function renderSkills() {
+  const { skills } = store.get();
+  $("#my-skills").innerHTML = skills.length
+    ? skills
+        .map(
+          (sk) => `<span class="chip mine" title="${sk.from.length ? "From: " + esc(sk.from.join(", ")) : "Added by hand"}">${esc(sk.name)}
+            ${learnLink(sk.name)}
+            <button data-del-skill="${esc(sk.name)}" aria-label="Remove ${esc(sk.name)}">×</button></span>`
+        )
+        .join("")
+    : `<span class="meta">No skills yet. Pick them from your GitHub projects above, or type one below.</span>`;
+}
+
+$("#my-skills").addEventListener("click", (e) => {
+  const del = e.target.closest("[data-del-skill]");
+  if (del) removeSkill(del.dataset.delSkill);
+});
+
+function addTypedSkill() {
+  const v = $("#skill-input").value.trim();
+  if (!v) return;
+  addSkills(v.split(/\s*,\s*/));
+  $("#skill-input").value = "";
+}
+$("#btn-add-skill").addEventListener("click", addTypedSkill);
+$("#skill-input").addEventListener("keydown", (e) => e.key === "Enter" && addTypedSkill());
+
+let skillSyncTimer = null;
+function skillsChanged() {
+  renderSkills();
+  renderRepos();
+  refreshSetupWarning();
+  if (!account.user()) return;
+  clearTimeout(skillSyncTimer);
+  skillSyncTimer = setTimeout(() => {
+    account.saveProfile({ skills: store.get().skills.map((sk) => sk.name) }).catch((err) => console.warn(err.message));
+  }, 800);
+}
+
+// ---------------- account (Google sign-in + Firebase) ----------------
+
+function renderAccount() {
+  const u = account.user();
+  const p = account.profile();
+  $("#btn-signin").classList.toggle("hidden", !!u);
+  $("#account-chip").classList.toggle("hidden", !u);
+  $("#btn-signout").classList.toggle("hidden", !u);
+  $("#btn-delete-cloud").classList.toggle("hidden", !u);
+  if (u) {
+    $("#account-chip").textContent = u.displayName || u.email || "Signed in";
+    $("#account-chip").title = u.email || "";
+    $("#account-details").innerHTML = `<p>Signed in as <b>${esc(u.displayName || "")}</b> ${esc(u.email ? `(${u.email})` : "")}</p>
+      <p class="hint">GitHub: ${account.githubLinked() ? `linked${p?.githubUser ? ` as ${esc(p.githubUser)}` : ""}` : "not linked"}${p?.createdAt ? ` · member since ${esc(new Date(p.createdAt).toLocaleDateString())}` : ""}</p>`;
+  } else {
+    $("#account-details").innerHTML = account.isConfigured()
+      ? `<p class="hint">Not signed in. HYR works without an account; sign in to keep your skills and GitHub link across devices.</p>
+         <button id="btn-signin-2" class="primary">Sign in with Google</button>`
+      : `<p class="hint">Google sign-in isn't set up for this site yet. The site owner adds a Firebase config in <code>js/firebase-config.js</code> (see README → Google sign-in).</p>`;
+  }
+  $("#gh-link-status").textContent = account.githubLinked() && p?.githubUser ? `Linked as ${p.githubUser}.` : $("#gh-link-status").textContent;
+}
+
+async function doSignIn() {
+  try {
+    await account.signInWithGoogle();
+  } catch (err) {
+    $("#account-details").insertAdjacentHTML("beforeend", `<p class="meta" style="color:var(--danger)">${esc(err.message)}</p>`);
+    show("settings");
+  }
+}
+$("#btn-signin").addEventListener("click", doSignIn);
+document.addEventListener("click", (e) => e.target.id === "btn-signin-2" && doSignIn());
+$("#btn-signout").addEventListener("click", () => {
+  githubToken = "";
+  account.signOutUser();
+});
+let deleteArmed = false;
+$("#btn-delete-cloud").addEventListener("click", async (e) => {
+  if (!deleteArmed) {
+    deleteArmed = true;
+    e.target.textContent = "Click again to delete your account data";
+    setTimeout(() => {
+      deleteArmed = false;
+      e.target.textContent = "Delete my account data";
+    }, 4000);
+    return;
+  }
+  deleteArmed = false;
+  e.target.textContent = "Delete my account data";
+  try {
+    await account.deleteCloudData();
+  } catch (err) {
+    $("#account-details").insertAdjacentHTML("beforeend", `<p class="meta" style="color:var(--danger)">${esc(err.message)}</p>`);
+  }
+});
+
+account.onChange((u, p) => {
+  if (u && p) {
+    // Bring skills and GitHub username saved on another device into this one.
+    const local = mySkillSet();
+    const fromCloud = p.skills.filter((sk) => !local.has(sk.toLowerCase()));
+    if (fromCloud.length) store.update((s) => s.skills.push(...fromCloud.map((name) => ({ name, from: [] }))));
+    if (p.githubUser && !store.get().github.user) $("#gh-user").value = p.githubUser;
+    // And push this device's skills up if the cloud is missing some.
+    if (store.get().skills.length > p.skills.length) skillsChanged();
+    else renderSkills();
+    renderRepos();
+  }
+  if (!u) githubToken = "";
+  renderAccount();
 });
 
 $("#extra-notes").addEventListener("input", (e) => store.update((s) => (s.extraNotes = e.target.value)));
@@ -252,16 +454,6 @@ $("#btn-tailor").addEventListener("click", async () => {
   const url = $("#job-url").value.trim();
   let jobText = $("#job-text").value.trim();
   if (!url && !jobText) return setStatus("Paste a job link or the job description.", true);
-  const blocker = !jobText && blockingSite(url);
-  if (blocker) {
-    $("#bookmarklet-help").open = true;
-    return setStatus(
-      `${blocker} blocks automatic reading, so HYR can't open this link. Open the job in your browser and click the Send to HYR button ` +
-        "(setup steps are under the description box), or copy the description and paste it in the box. " +
-        (blocker === "linkedin.com" ? "Tip: if the LinkedIn job says \"Apply on company website\", that company link usually works here." : ""),
-      true
-    );
-  }
 
   const btn = $("#btn-tailor");
   btn.disabled = true;
@@ -276,6 +468,7 @@ $("#btn-tailor").addEventListener("click", async () => {
       docs,
       repos: s.github.repos.filter((r) => r.enabled),
       extraNotes: s.extraNotes,
+      skills: s.skills,
       githubUser: s.github.user,
       jobText,
       jobNotes: $("#job-notes").value,
@@ -293,7 +486,12 @@ $("#btn-tailor").addEventListener("click", async () => {
       usage,
       result,
     };
-    store.update((st) => st.history.unshift(entry));
+    store.update((st) => {
+      st.history.unshift(entry);
+      // If this job is already in the tracker (say, from a lead), link the resume to it.
+      const job = url && st.jobs.find((j) => j.url === url && !j.historyId);
+      if (job) job.historyId = entry.id;
+    });
     setStatus("");
     openResult(entry);
   } catch (err) {
@@ -374,13 +572,25 @@ function renderProjects(ideas) {
           <p>${esc(p.pitch)}</p>
           <p><b>Why it helps:</b> ${esc(p.why_it_helps)}</p>
           <div class="tags">${p.responsibilities_covered.map((x) => `<span class="tag">${esc(x)}</span>`).join("")}</div>
-          <p class="hint"><b>Stack:</b> ${esc(p.stack.join(", "))} · <b>Time:</b> ${esc(p.time_estimate)} (${esc(p.difficulty)})</p>
+          <p class="hint"><b>Stack:</b> ${p.stack.map((x) => `<a href="${esc(learnMoreUrl(x))}" target="_blank" rel="noopener noreferrer" title="Learn more about ${esc(x)}">${esc(x)}</a>`).join(", ")} · <b>Time:</b> ${esc(p.time_estimate)} (${esc(p.difficulty)})</p>
           <ol>${p.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
           <div class="bullet-preview"><b>Resume bullet once it's done:</b><br>${esc(p.resume_bullet_after_done)}</div>
         </div>`
       )
       .join("")
   );
+}
+
+// A gap plus "learn more" links: official docs for any skills we recognize in
+// it, then a general search and a course search.
+function renderGap(gap) {
+  const known = detectSkills({ readme: gap }).slice(0, 3);
+  const links = [
+    ...known.map((sk) => `<a href="${esc(learnMoreUrl(sk))}" target="_blank" rel="noopener noreferrer">Learn ${esc(sk)}</a>`),
+    `<a href="https://www.google.com/search?q=${esc(encodeURIComponent(`how to learn ${String(gap).slice(0, 150)}`))}" target="_blank" rel="noopener noreferrer">Search</a>`,
+    `<a href="${esc(courseSearchUrl(known[0] || gap))}" target="_blank" rel="noopener noreferrer">Courses</a>`,
+  ];
+  return `<div class="gap-row"><span class="tag miss">${esc(gap)}</span><span class="learn">${links.join("")}</span></div>`;
 }
 
 function renderMatch(job, m) {
@@ -393,7 +603,7 @@ function renderMatch(job, m) {
       <h3>Your resume now shows</h3>
       <div class="tags">${m.covered.map((x) => `<span class="tag">${esc(x)}</span>`).join("")}</div>
       <h3>Gaps (not in your background yet)</h3>
-      <div class="tags">${m.gaps.length ? m.gaps.map((x) => `<span class="tag miss">${esc(x)}</span>`).join("") : '<span class="hint">None found.</span>'}</div>
+      ${m.gaps.length ? `<p class="hint">Each gap has links to learn it. Once you've really built something with it, add it to My skills.</p>` + m.gaps.map(renderGap).join("") : '<span class="hint">None found.</span>'}
       <h3>Keywords added from the posting</h3>
       <div class="tags">${m.keywords_added.map((x) => `<span class="tag">${esc(x)}</span>`).join("")}</div>
     </div>`;
@@ -401,6 +611,9 @@ function renderMatch(job, m) {
 
 function openResult(entry) {
   current = entry;
+  const tracked = store.get().jobs.find((j) => j.historyId === entry.id);
+  $("#btn-track").textContent = tracked ? "In tracker" : "Add to tracker";
+  $("#btn-track").disabled = !!tracked;
   const { result } = entry;
   $("#result-title").textContent = `${result.job.title} · ${result.job.company}`;
   const cost = estimateCost(entry);
@@ -441,8 +654,29 @@ $("#resume").addEventListener("input", () => {
 });
 
 $("#btn-print").addEventListener("click", () => window.print());
+$("#btn-track").addEventListener("click", () => {
+  if (!current) return;
+  const r = current.result;
+  tracker.addJob({
+    company: r.job.company,
+    title: r.job.title,
+    url: current.jobUrl,
+    status: "applied",
+    historyId: current.id,
+  });
+  $("#btn-track").textContent = "In tracker";
+  $("#btn-track").disabled = true;
+});
+document.addEventListener("hyr:open-history", (e) => {
+  const h = store.get().history.find((x) => x.id === e.detail);
+  if (h) openResult(h);
+});
+document.addEventListener("hyr:tailor-url", (e) => {
+  $("#job-url").value = e.detail;
+  $("#job-text").value = "";
+  show("tailor");
+});
 $("#btn-back").addEventListener("click", () => {
-  setImportNote("");
   current = null;
   document.title = "HYR: tailor your resume to any job";
   $("#job-url").value = "";
@@ -490,544 +724,6 @@ $("#history-list").addEventListener("click", (e) => {
   }
 });
 
-
-// ---------------- jobs: daily finder ----------------
-
-let jobFilter = "new";
-let jobSearchRunning = false;
-
-const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
-// One key per posting, so the same job found twice isn't listed twice.
-function jobKey(j) {
-  const url = safeUrl(j.url);
-  if (url) {
-    try {
-      const u = new URL(url);
-      return (u.hostname.replace(/^www\./, "") + u.pathname.replace(/\/+$/, "")).toLowerCase();
-    } catch {}
-  }
-  return `${j.company}|${j.title}`.toLowerCase().replace(/\s+/g, " ").trim();
-}
-
-function hydrateJobPrefs() {
-  const p = store.get().jobs.prefs;
-  $("#jobs-roles").value = p.roles;
-  $("#jobs-locations").value = p.locations;
-  $("#jobs-level").value = p.level;
-  $("#jobs-per-run").value = String(p.perRun);
-  $("#jobs-exclude").value = p.exclude;
-  $("#jobs-auto").checked = p.autoDaily;
-}
-
-const prefFields = [
-  ["#jobs-roles", "roles", (v) => v],
-  ["#jobs-locations", "locations", (v) => v],
-  ["#jobs-level", "level", (v) => v],
-  ["#jobs-per-run", "perRun", (v) => Number(v)],
-  ["#jobs-exclude", "exclude", (v) => v],
-];
-for (const [sel, key, conv] of prefFields) {
-  $(sel).addEventListener(sel.includes("level") || sel.includes("per-run") ? "change" : "input", (e) =>
-    store.update((s) => (s.jobs.prefs[key] = conv(e.target.value)))
-  );
-}
-$("#jobs-auto").addEventListener("change", (e) => store.update((s) => (s.jobs.prefs.autoDaily = e.target.checked)));
-
-function setJobsStatus(msg, isError = false) {
-  const el = $("#jobs-status");
-  el.classList.toggle("hidden", !msg);
-  el.classList.toggle("error", isError);
-  el.textContent = msg || "";
-}
-
-function updateJobsBadge() {
-  const n = store.get().jobs.items.filter((j) => j.status === "new").length;
-  const b = $("#jobs-badge");
-  b.classList.toggle("hidden", n === 0);
-  b.textContent = n;
-}
-
-async function runJobSearch({ auto = false } = {}) {
-  if (jobSearchRunning) return;
-  const s = store.get();
-  const docs = s.docs.filter((d) => d.enabled);
-  if (!s.apiKey) return setJobsStatus("Add your Anthropic API key in Settings first.", true);
-  if (!docs.length) return setJobsStatus("Upload at least one resume in My profile first.", true);
-
-  jobSearchRunning = true;
-  $("#btn-find-jobs").disabled = true;
-  try {
-    const candidate = buildCandidateBlock({
-      docs,
-      repos: s.github.repos.filter((r) => r.enabled),
-      extraNotes: s.extraNotes,
-      githubUser: s.github.user,
-    });
-    const prefs = s.jobs.prefs;
-    const seenUrls = [...s.jobs.items.map((j) => j.url), ...s.tracker.map((t) => t.url)].filter(Boolean);
-    const findings = await scoutJobs({ apiKey: s.apiKey, model: s.model, candidate, prefs, seenUrls, onStatus: setJobsStatus });
-    if (!findings) throw new Error("The search came back empty. Try again, or widen your target roles or locations.");
-    const { jobs } = await scoreJobs({
-      apiKey: s.apiKey,
-      model: s.model,
-      candidate,
-      findings,
-      prefs,
-      resumeNames: docs.map((d) => d.name),
-      onStatus: setJobsStatus,
-    });
-
-    const known = new Set([...store.get().jobs.items.map((j) => j.key), ...store.get().tracker.map((t) => t.key)]);
-    const now = new Date().toISOString();
-    const fresh = [];
-    for (const j of jobs) {
-      if (!safeUrl(j.url)) continue;
-      const key = jobKey(j);
-      if (known.has(key)) continue;
-      known.add(key);
-      fresh.push({
-        id: store.uid(),
-        key,
-        foundAt: now,
-        title: j.title,
-        company: j.company,
-        location: j.location,
-        pay: j.pay,
-        posted: j.posted,
-        url: j.url,
-        summary: j.summary,
-        fit: Math.min(100, Math.max(0, Math.round(Number(j.fit_score) || 0))),
-        why: j.why_it_fits,
-        gaps: j.gaps || [],
-        resume: j.best_resume,
-        status: "new",
-      });
-    }
-    store.update((st) => {
-      st.jobs.items = [...fresh, ...st.jobs.items].slice(0, 500);
-      st.jobs.lastRun = now;
-    });
-    setJobsStatus(
-      fresh.length
-        ? `${auto ? "Today's search found" : "Found"} ${fresh.length} new posting${fresh.length === 1 ? "" : "s"}. Check each one is still open before you apply.`
-        : "No new postings this time. Everything found was already in your list."
-    );
-    jobFilter = "new";
-    renderJobs();
-  } catch (err) {
-    setJobsStatus(err.message, true);
-  } finally {
-    jobSearchRunning = false;
-    $("#btn-find-jobs").disabled = false;
-  }
-}
-
-$("#btn-find-jobs").addEventListener("click", () => runJobSearch());
-
-$$("#jobs-filter .subtab").forEach((t) =>
-  t.addEventListener("click", () => {
-    jobFilter = t.dataset.filter;
-    renderJobs();
-  })
-);
-
-function renderJobs() {
-  const { items, lastRun } = store.get().jobs;
-  $$("#jobs-filter .subtab").forEach((t) => {
-    const n = items.filter((j) => j.status === t.dataset.filter).length;
-    t.classList.toggle("active", t.dataset.filter === jobFilter);
-    t.textContent = `${t.dataset.filter[0].toUpperCase()}${t.dataset.filter.slice(1)}${n ? ` (${n})` : ""}`;
-  });
-  $("#jobs-last-run").textContent = lastRun ? `Last search: ${new Date(lastRun).toLocaleString()}` : "";
-  updateJobsBadge();
-
-  const shown = items.filter((j) => j.status === jobFilter);
-  if (!shown.length) {
-    $("#jobs-list").innerHTML = `<p class="hint">${
-      jobFilter === "new" ? "No new postings. Click Find jobs now, or turn on the daily search." : `Nothing ${jobFilter} yet.`
-    }</p>`;
-    return;
-  }
-  let lastDay = "";
-  $("#jobs-list").innerHTML = shown
-    .map((j) => {
-      const day = new Date(j.foundAt).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
-      const header = day !== lastDay ? `<div class="jobs-day">Found ${esc(day)}</div>` : "";
-      lastDay = day;
-      const fitClass = j.fit >= 70 ? "" : j.fit >= 50 ? "mid" : "low";
-      const url = safeUrl(j.url);
-      const btn = (action, label) => `<button data-job="${esc(j.id)}" data-job-action="${action}">${label}</button>`;
-      const tracked = store.get().tracker.find((t) => t.key === j.key);
-      return `${header}<div class="job">
-        <div class="job-head">
-          <div>
-            <h3>${esc(j.title)} · ${esc(j.company)}</h3>
-            <div class="meta">${[j.location, j.pay, j.posted && `posted ${j.posted}`].filter(Boolean).map(esc).join(" · ")}</div>
-          </div>
-          <span class="fit ${fitClass}" title="How well your background fits">${esc(j.fit)}% fit</span>
-        </div>
-        ${j.summary ? `<p>${esc(j.summary)}</p>` : ""}
-        ${j.why ? `<p><b>Why you:</b> ${esc(j.why)}</p>` : ""}
-        ${j.gaps?.length ? `<div class="tags">${j.gaps.map((g) => `<span class="tag miss">${esc(g)}</span>`).join("")}</div>` : ""}
-        ${j.resume ? `<p class="meta">Best resume to start from: ${esc(j.resume)}</p>` : ""}
-        ${tracked ? `<p><span class="st st-${esc(tracked.status)}">In your tracker: ${esc(statusLabel(tracked.status))}</span></p>` : ""}
-        <div class="actions">
-          ${url ? `<a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open posting</a>` : ""}
-          ${btn("tailor", "Tailor my resume")}
-          ${j.status !== "saved" ? btn("saved", "Save") : ""}
-          ${j.status !== "applied" ? btn("applied", "Mark applied") : ""}
-          ${j.status !== "hidden" ? btn("hidden", "Hide") : btn("new", "Move back to New")}
-        </div>
-      </div>`;
-    })
-    .join("");
-}
-
-$("#jobs-list").addEventListener("click", (e) => {
-  const id = e.target.dataset.job;
-  const action = e.target.dataset.jobAction;
-  if (!id || !action) return;
-  const job = store.get().jobs.items.find((j) => j.id === id);
-  if (!job) return;
-  if (action === "tailor") {
-    current = null;
-    $("#job-url").value = safeUrl(job.url);
-    $("#job-text").value = "";
-    $("#job-notes").value = job.resume ? `Start from my "${job.resume}" resume.` : "";
-    setStatus("");
-    setImportNote(`Loaded ${job.title} at ${job.company} from your job list. Click "Tailor my resume" to continue.`);
-    if (job.status === "new") store.update((s) => (s.jobs.items.find((j) => j.id === id).status = "saved"));
-    upsertTracker(jobToTracker(job), "applying");
-    show("tailor");
-    return;
-  }
-  store.update((s) => (s.jobs.items.find((j) => j.id === id).status = action));
-  if (action === "saved") upsertTracker(jobToTracker(job), "review");
-  if (action === "applied") upsertTracker(jobToTracker(job), "applied");
-  renderJobs();
-});
-
-$("#btn-jobs-csv").addEventListener("click", () => {
-  const cols = ["status", "fit", "title", "company", "location", "pay", "posted", "url", "resume", "why", "foundAt"];
-  // Quote every field, and keep spreadsheets from reading a field as a formula.
-  const cell = (v) => {
-    let t = Array.isArray(v) ? v.join("; ") : String(v ?? "");
-    if (/^[=+\-@]/.test(t)) t = "'" + t;
-    return `"${t.replace(/"/g, '""')}"`;
-  };
-  const rows = [cols.join(","), ...store.get().jobs.items.map((j) => cols.map((c) => cell(j[c])).join(","))];
-  const blob = new Blob([rows.join("\n")], { type: "text/csv" });
-  const a = Object.assign(document.createElement("a"), {
-    href: URL.createObjectURL(blob),
-    download: `hyr-jobs-${new Date().toISOString().slice(0, 10)}.csv`,
-  });
-  a.click();
-  URL.revokeObjectURL(a.href);
-});
-
-// Once a day: the first time HYR is opened on a new day, if the person turned it on.
-function maybeRunDailySearch() {
-  const s = store.get();
-  if (!s.jobs.prefs.autoDaily || !s.apiKey || !s.docs.some((d) => d.enabled)) return;
-  const last = s.jobs.lastRun ? new Date(s.jobs.lastRun).toDateString() : "";
-  if (last === new Date().toDateString()) return;
-  runJobSearch({ auto: true });
-}
-
-
-// ---------------- tracker: applications ----------------
-
-let trackerFilter = "all";
-const statusLabel = (k) => (store.TRACKER_STATUSES.find(([key]) => key === k) || [k, k])[1];
-const statusRank = (k) => store.TRACKER_STATUSES.findIndex(([key]) => key === k);
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
-function jobToTracker(j) {
-  return { company: j.company, role: j.title, location: j.location, pay: j.pay, resume: j.resume, why: j.why, url: j.url };
-}
-
-// Add a job, or move an existing one forward in the pipeline (never backward).
-function upsertTracker(fields, status) {
-  const key = jobKey({ url: fields.url, company: fields.company, title: fields.role });
-  const now = new Date().toISOString();
-  store.update((s) => {
-    const existing = s.tracker.find((t) => t.key === key);
-    if (existing) {
-      if (statusRank(status) > statusRank(existing.status)) existing.status = status;
-      for (const f of ["location", "pay", "resume", "why", "url"]) if (!existing[f] && fields[f]) existing[f] = fields[f];
-      if (existing.status === "applied" && !existing.appliedAt) existing.appliedAt = today();
-      existing.updatedAt = now;
-    } else {
-      s.tracker.unshift(
-        store.sanitizeTrackerEntry({
-          ...fields,
-          id: store.uid(),
-          key,
-          status,
-          appliedAt: statusRank(status) >= statusRank("applied") ? today() : "",
-          addedAt: now,
-          updatedAt: now,
-        })
-      );
-    }
-  });
-}
-
-function setTrackerStatus(msg, isError = false) {
-  const el = $("#tracker-status");
-  el.classList.toggle("hidden", !msg);
-  el.classList.toggle("error", isError);
-  el.textContent = msg || "";
-}
-
-function hydrateTrackerForm() {
-  $("#ta-status").innerHTML = store.TRACKER_STATUSES.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
-  $("#ta-resume-list").innerHTML = store.get().docs.map((d) => `<option value="${esc(d.name)}"></option>`).join("");
-}
-
-$$("#tracker-filter .subtab").forEach((t) =>
-  t.addEventListener("click", () => {
-    trackerFilter = t.dataset.filter;
-    renderTracker();
-  })
-);
-$("#tracker-search").addEventListener("input", () => renderTracker());
-
-function renderTracker() {
-  const all = store.get().tracker;
-  const count = (k) => all.filter((t) => t.status === k).length;
-  $$("#tracker-filter .subtab").forEach((t) => {
-    const k = t.dataset.filter;
-    const n = k === "all" ? all.length : count(k);
-    t.classList.toggle("active", k === trackerFilter);
-    t.textContent = `${k === "all" ? "All" : statusLabel(k)}${n ? ` (${n})` : ""}`;
-  });
-  const appliedTotal = all.filter((t) => statusRank(t.status) >= statusRank("applied") && t.status !== "closed").length + all.filter((t) => t.status === "closed" && t.appliedAt).length;
-  $("#tracker-summary").innerHTML = all.length
-    ? `<span class="tag">${all.length} tracked</span><span class="tag">${appliedTotal} applied</span><span class="tag">${count("interview")} interviewing</span><span class="tag">${count("offer")} offers</span>`
-    : "";
-
-  const q = $("#tracker-search").value.trim().toLowerCase();
-  const shown = all
-    .filter((t) => trackerFilter === "all" || t.status === trackerFilter)
-    .filter((t) => !q || [t.company, t.role, t.location, t.notes, t.resume].join(" ").toLowerCase().includes(q))
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-
-  if (!shown.length) {
-    $("#tracker-list").innerHTML = `<p class="hint">${
-      all.length ? "Nothing matches." : "No jobs yet. Save or mark jobs applied in the Jobs tab, import a CSV, or add one by hand below."
-    }</p>`;
-    return;
-  }
-  $("#tracker-list").innerHTML = shown
-    .map((t) => {
-      const url = safeUrl(t.url);
-      const opts = store.TRACKER_STATUSES.map(([k, l]) => `<option value="${k}" ${k === t.status ? "selected" : ""}>${esc(l)}</option>`).join("");
-      return `<div class="app">
-        <div class="app-head">
-          <div>
-            <h3>${esc(t.role || "(no role)")} · ${esc(t.company || "(no company)")}</h3>
-            <div class="meta">${[t.location, t.pay, t.resume && `Resume: ${t.resume}`].filter(Boolean).map(esc).join(" · ")}</div>
-          </div>
-          <span class="st st-${esc(t.status)}">${esc(statusLabel(t.status))}</span>
-        </div>
-        ${t.why ? `<p>${esc(t.why)}</p>` : ""}
-        <div class="controls">
-          <select data-app="${esc(t.id)}" data-field="status" aria-label="Status">${opts}</select>
-          <label class="check" style="margin:0">Applied <input type="date" data-app="${esc(t.id)}" data-field="appliedAt" value="${esc(t.appliedAt)}"></label>
-          ${url ? `<a class="button" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open posting</a>` : ""}
-          ${url ? `<button data-app="${esc(t.id)}" data-app-action="tailor">Tailor my resume</button>` : ""}
-          <button data-app="${esc(t.id)}" data-app-action="delete">Remove</button>
-        </div>
-        <details${t.notes ? " open" : ""}><summary>Notes</summary>
-          <textarea rows="2" data-app="${esc(t.id)}" data-field="notes" placeholder="Contacts, interview dates, follow-ups...">${esc(t.notes)}</textarea>
-        </details>
-      </div>`;
-    })
-    .join("");
-}
-
-function editTracker(id, fn) {
-  store.update((s) => {
-    const t = s.tracker.find((x) => x.id === id);
-    if (t) {
-      fn(t);
-      t.updatedAt = new Date().toISOString();
-    }
-  });
-}
-
-$("#tracker-list").addEventListener("change", (e) => {
-  const { app, field } = e.target.dataset;
-  if (!app || !field) return;
-  const v = e.target.value;
-  if (field === "status") {
-    editTracker(app, (t) => {
-      t.status = v;
-      if (statusRank(v) >= statusRank("applied") && v !== "closed" && !t.appliedAt) t.appliedAt = today();
-    });
-    renderTracker();
-  }
-  if (field === "appliedAt") editTracker(app, (t) => (t.appliedAt = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ""));
-  if (field === "notes") editTracker(app, (t) => (t.notes = v.slice(0, 5000)));
-});
-
-let deleteArmed = null;
-$("#tracker-list").addEventListener("click", (e) => {
-  const { app, appAction } = e.target.dataset;
-  if (!app || !appAction) return;
-  const t = store.get().tracker.find((x) => x.id === app);
-  if (!t) return;
-  if (appAction === "delete") {
-    if (deleteArmed !== app) {
-      deleteArmed = app;
-      e.target.textContent = "Click again to remove";
-      setTimeout(() => {
-        if (deleteArmed === app) deleteArmed = null;
-        e.target.textContent = "Remove";
-      }, 4000);
-      return;
-    }
-    store.update((s) => (s.tracker = s.tracker.filter((x) => x.id !== app)));
-    deleteArmed = null;
-    renderTracker();
-  }
-  if (appAction === "tailor") {
-    current = null;
-    $("#job-url").value = safeUrl(t.url);
-    $("#job-text").value = "";
-    $("#job-notes").value = t.resume ? `Start from my "${t.resume}" resume.` : "";
-    setStatus("");
-    setImportNote(`Loaded ${t.role} at ${t.company} from your tracker. Click "Tailor my resume" to continue.`);
-    if (statusRank(t.status) < statusRank("applying")) editTracker(app, (x) => (x.status = "applying"));
-    show("tailor");
-  }
-});
-
-$("#btn-ta-add").addEventListener("click", () => {
-  const f = {
-    company: $("#ta-company").value.trim(),
-    role: $("#ta-role").value.trim(),
-    location: $("#ta-location").value.trim(),
-    pay: $("#ta-pay").value.trim(),
-    url: safeUrl($("#ta-url").value.trim()),
-    resume: $("#ta-resume").value.trim(),
-    why: $("#ta-why").value.trim(),
-  };
-  if (!f.company && !f.role) return setTrackerStatus("Add at least a company or a role.", true);
-  upsertTracker(f, $("#ta-status").value);
-  for (const id of ["ta-company", "ta-role", "ta-location", "ta-pay", "ta-url", "ta-resume", "ta-why"]) $("#" + id).value = "";
-  setTrackerStatus(`Added ${f.role || "the job"} at ${f.company || "that company"}.`);
-  renderTracker();
-});
-
-// ---- CSV in and out ----
-
-function parseCsv(text) {
-  const rows = [];
-  let row = [], field = "", quoted = false;
-  text = text.replace(/^﻿/, "");
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
-      else if (c === '"') quoted = false;
-      else field += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ",") { row.push(field); field = ""; }
-    else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(field); rows.push(row); row = []; field = "";
-    } else field += c;
-  }
-  if (field || row.length) { row.push(field); rows.push(row); }
-  return rows.filter((r) => r.some((v) => v.trim()));
-}
-
-const HEADER_MAP = {
-  company: "company", employer: "company",
-  role: "role", title: "role", "job title": "role", position: "role",
-  location: "location", pay: "pay", salary: "pay",
-  "resume to send": "resume", resume: "resume",
-  status: "status",
-  "why it fits": "why", why: "why",
-  posting: "url", url: "url", link: "url", "job link": "url",
-  applied: "appliedAt", "applied on": "appliedAt", "date applied": "appliedAt", "applied date": "appliedAt",
-  notes: "notes",
-};
-const STATUS_FROM_TEXT = (v) => {
-  const t = (v || "").toLowerCase().trim();
-  if (/offer/.test(t)) return "offer";
-  if (/interview|screen/.test(t)) return "interview";
-  if (/closed|reject|declin|withdr/.test(t)) return "closed";
-  if (/applying|in progress/.test(t)) return "applying";
-  if (/applied|submitted/.test(t)) return "applied";
-  return "review";
-};
-const unguard = (v) => (/^'[=+\-@]/.test(v) ? v.slice(1) : v);
-const urlFrom = (v) => (v.match(/https?:\/\/[^\s)"]+/) || [""])[0];
-const dateFrom = (v) => {
-  if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
-  const d = new Date(v);
-  return v && !isNaN(d) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "";
-};
-
-$("#tracker-import").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  e.target.value = "";
-  if (!file) return;
-  try {
-    if (file.size > 5_000_000) throw new Error("That file is too large.");
-    const rows = parseCsv(await file.text());
-    if (rows.length < 2) throw new Error("The file has no rows.");
-    const cols = rows[0].map((h) => HEADER_MAP[h.trim().toLowerCase()] || null);
-    if (!cols.includes("company") && !cols.includes("role")) throw new Error("Couldn't find a Company or Role column.");
-    let added = 0, updated = 0;
-    for (const r of rows.slice(1, 2001)) {
-      const f = {};
-      cols.forEach((c, i) => c && (f[c] = unguard((r[i] || "").trim())));
-      if (!f.company && !f.role) continue;
-      f.url = urlFrom(f.url || "");
-      const status = STATUS_FROM_TEXT(f.status);
-      const key = jobKey({ url: f.url, company: f.company, title: f.role });
-      const existed = store.get().tracker.some((t) => t.key === key);
-      upsertTracker({ company: f.company, role: f.role, location: f.location, pay: f.pay, resume: f.resume, why: f.why, url: f.url }, status);
-      editTracker(store.get().tracker.find((t) => t.key === key).id, (t) => {
-        if (f.appliedAt) t.appliedAt = dateFrom(f.appliedAt) || t.appliedAt;
-        if (f.notes && !t.notes) t.notes = f.notes.slice(0, 5000);
-      });
-      existed ? updated++ : added++;
-    }
-    setTrackerStatus(`Imported ${added} new job${added === 1 ? "" : "s"}${updated ? `, and updated ${updated} already in your tracker` : ""}.`);
-    renderTracker();
-  } catch (err) {
-    setTrackerStatus(`Couldn't import that file: ${err.message}`, true);
-  }
-});
-
-$("#btn-tracker-csv").addEventListener("click", () => {
-  const cols = [["Company", "company"], ["Role", "role"], ["Location", "location"], ["Pay", "pay"], ["Resume to send", "resume"], ["Status", "status"], ["Why it fits", "why"], ["Posting", "url"], ["Applied", "appliedAt"], ["Notes", "notes"]];
-  const cell = (v) => {
-    let t = String(v ?? "");
-    if (/^[=+\-@]/.test(t)) t = "'" + t;
-    return `"${t.replace(/"/g, '""')}"`;
-  };
-  const rows = [
-    cols.map(([h]) => cell(h)).join(","),
-    ...store.get().tracker.map((t) => cols.map(([, k]) => cell(k === "status" ? statusLabel(t.status) : t[k])).join(",")),
-  ];
-  const blob = new Blob([rows.join("\n")], { type: "text/csv" });
-  const a = Object.assign(document.createElement("a"), {
-    href: URL.createObjectURL(blob),
-    download: `hyr-tracker-${today()}.csv`,
-  });
-  a.click();
-  URL.revokeObjectURL(a.href);
-});
-
 // ---------------- start ----------------
 
 function hydrate() {
@@ -1039,66 +735,13 @@ function hydrate() {
   $("#extra-notes").value = s.extraNotes;
   renderDocs();
   renderRepos();
+  renderSkills();
+  renderAccount();
   refreshSetupWarning();
-  hydrateJobPrefs();
-  hydrateTrackerForm();
-  renderJobs();
-  renderTracker();
+  tracker.refresh();
 }
-
-// ---------------- getting job text in ----------------
-
-function setImportNote(msg) {
-  const el = $("#import-note");
-  el.classList.toggle("hidden", !msg);
-  el.textContent = msg || "";
-}
-
-const bm = $("#bookmarklet");
-bm.href = bookmarkletHref();
-bm.addEventListener("click", (e) => {
-  e.preventDefault();
-  bm.textContent = "Drag me to your bookmarks bar";
-  setTimeout(() => (bm.textContent = "Send to HYR"), 2500);
-});
-$("#btn-copy-bookmarklet").addEventListener("click", async () => {
-  await navigator.clipboard.writeText(bookmarkletHref());
-  $("#btn-copy-bookmarklet").textContent = "Copied";
-  setTimeout(() => ($("#btn-copy-bookmarklet").textContent = "Copy the button's code"), 1500);
-});
-
-$("#btn-paste").addEventListener("click", async () => {
-  try {
-    const text = (await navigator.clipboard.readText()).trim();
-    if (!text) return setImportNote("Your clipboard is empty. Copy the job description first.");
-    $("#job-text").value = text.slice(0, 30000);
-    setImportNote("");
-  } catch {
-    setImportNote("Your browser didn't allow reading the clipboard. Click in the box and press Ctrl+V (Cmd+V on a Mac).");
-  }
-});
-
-function applyImportedJob() {
-  const job = readImportedJob();
-  if (!job) return;
-  current = null;
-  $("#job-text").value = job.text;
-  $("#job-url").value = job.url;
-  $("#job-notes").value = "";
-  setStatus("");
-  setImportNote(
-    `Job copied from ${job.host || "the page you were viewing"}. Check that the text below is the full description, then click "Tailor my resume".`
-  );
-}
-
-window.addEventListener("hashchange", () => {
-  if (location.hash.includes("job=")) {
-    applyImportedJob();
-    show("tailor");
-  }
-});
 
 hydrate();
-applyImportedJob();
+tracker.init();
+account.init().catch((err) => console.warn("Firebase didn't start:", err));
 show("tailor");
-maybeRunDailySearch();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src https://api.anthropic.com https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://apis.google.com; worker-src 'self'; frame-src https://*.firebaseapp.com https://*.web.app; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src https://api.anthropic.com https://api.github.com https://boards-api.greenhouse.io https://api.lever.co https://api.ashbyhq.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
   <title>HYR: tailor your resume to any job</title>
   <link rel="stylesheet" href="css/style.css">
@@ -13,12 +13,16 @@
     <div class="brand">HY<span>R</span></div>
     <nav>
       <button class="tab active" data-view="tailor">Tailor</button>
-      <button class="tab" data-view="jobs">Jobs <span id="jobs-badge" class="badge hidden"></span></button>
       <button class="tab" data-view="tracker">Tracker</button>
+      <button class="tab" data-view="leads">Leads <span id="leads-badge" class="badge hidden"></span></button>
       <button class="tab" data-view="profile">My profile</button>
       <button class="tab" data-view="history">History</button>
       <button class="tab" data-view="settings">Settings</button>
     </nav>
+    <div id="account-box" class="account-box">
+      <button id="btn-signin" class="ghost">Sign in with Google</button>
+      <span id="account-chip" class="account-chip hidden"></span>
+    </div>
   </header>
 
   <main>
@@ -30,24 +34,9 @@
         <h2>1. The job</h2>
         <label for="job-url">Job posting link</label>
         <input id="job-url" type="url" placeholder="https://jobs.example.com/posting/123">
-        <p class="hint">Works for most company career pages (Greenhouse, Lever, Ashby and others). LinkedIn, Indeed, Workday and a few others block this, so use the Send to HYR button for those.</p>
-        <div id="import-note" class="status hidden"></div>
-        <div class="row" style="justify-content:space-between">
-          <label for="job-text" style="margin:12px 0 4px">Or paste the job description</label>
-          <button id="btn-paste" class="ghost" type="button">Paste from clipboard</button>
-        </div>
+        <p class="hint">Some sites (LinkedIn, Workday) block automatic reading. If the link fails, paste the description below.</p>
+        <label for="job-text">Or paste the job description</label>
         <textarea id="job-text" rows="10" placeholder="Paste the full job description here..."></textarea>
-        <details id="bookmarklet-help">
-          <summary>Set up the Send to HYR button (for LinkedIn and other sites that block links)</summary>
-          <p class="hint">This adds a button to your bookmarks bar. When you're looking at a job on any site, click it and HYR opens with that job filled in. It only copies text you can already see, and nothing is sent anywhere except to HYR in your own browser.</p>
-          <ol class="hint">
-            <li>Show your bookmarks bar (Chrome or Edge: Ctrl+Shift+B, or Cmd+Shift+B on a Mac. Safari: View, then Show Favorites Bar).</li>
-            <li>Drag this button onto the bookmarks bar: <a id="bookmarklet" class="bookmarklet" href="#">Send to HYR</a></li>
-            <li>Open a job on LinkedIn (or anywhere), then click <b>Send to HYR</b> in your bookmarks bar.</li>
-          </ol>
-          <p class="hint">Can't drag it? <button id="btn-copy-bookmarklet" class="ghost" type="button">Copy the button's code</button>, then make a new bookmark named "Send to HYR" and paste the code in as its URL.</p>
-          <p class="hint">If the button picks up the wrong part of a page, select the job description with your mouse first, then click it.</p>
-        </details>
         <label for="job-notes">Anything to emphasize? (optional)</label>
         <input id="job-notes" type="text" placeholder="e.g. lead with robotics testing, keep it to one page, mention I'm open to relocating">
       </div>
@@ -72,6 +61,7 @@
         </div>
         <div class="actions">
           <button id="btn-back" class="ghost">New job</button>
+          <button id="btn-track" class="ghost">Add to tracker</button>
           <button id="btn-copy" class="ghost">Copy as text</button>
           <button id="btn-print" class="primary">Download PDF</button>
         </div>
@@ -91,104 +81,88 @@
       <div class="pane no-print" id="pane-changes"></div>
     </section>
 
-    <!-- JOBS -->
-    <section id="view-jobs" class="view no-print">
-      <div class="card">
-        <h2>Find new jobs that fit you</h2>
-        <p class="hint">HYR reads your resumes, GitHub repos and notes, searches the web for open postings that fit, and scores each one against your background. Each search uses your API key and costs about the same as one or two tailored resumes.</p>
-        <label for="jobs-roles">Target roles (one per line)</label>
-        <textarea id="jobs-roles" rows="4" placeholder="Leave blank and HYR picks from your resumes. e.g.&#10;AI agent engineer&#10;Machine learning engineer, new grad&#10;Robotics test engineer"></textarea>
-        <label for="jobs-locations">Locations</label>
-        <input id="jobs-locations" type="text" placeholder="e.g. SF Bay Area: San Francisco to San Jose and the East Bay, or remote">
-        <div class="row">
-          <div style="flex:1;min-width:160px">
-            <label for="jobs-level">Seniority</label>
-            <select id="jobs-level">
-              <option value="entry">Entry level / new grad</option>
-              <option value="mid">Mid level</option>
-              <option value="any">Any level</option>
-            </select>
-          </div>
-          <div style="flex:1;min-width:160px">
-            <label for="jobs-per-run">Postings per search</label>
-            <select id="jobs-per-run">
-              <option value="5">5</option>
-              <option value="10">10</option>
-              <option value="15">15</option>
-              <option value="20">20</option>
-            </select>
-          </div>
+    <!-- TRACKER -->
+    <section id="view-tracker" class="view wide no-print">
+      <div class="view-head">
+        <div>
+          <h1>Job tracker</h1>
+          <p class="hint">Every job you've saved, applied to, interviewed for, been offered or been hired for. Saved on this device.</p>
         </div>
-        <label for="jobs-exclude">Leave out (optional)</label>
-        <input id="jobs-exclude" type="text" placeholder="e.g. defense, unpaid internships, companies I already applied to">
-        <label class="check"><input id="jobs-auto" type="checkbox"> Search once a day, the first time I open HYR that day</label>
-        <div class="row">
-          <button id="btn-find-jobs" class="primary">Find jobs now</button>
-          <span id="jobs-last-run" class="hint"></span>
+        <div class="actions">
+          <div class="seg" role="group" aria-label="Layout">
+            <button class="seg-btn active" data-layout="board">Board</button>
+            <button class="seg-btn" data-layout="list">List</button>
+          </div>
+          <button id="btn-add-job" class="primary">+ Add job</button>
         </div>
-        <div id="jobs-status" class="status hidden"></div>
       </div>
 
-      <div class="card">
-        <div class="row" style="justify-content:space-between;margin-top:0">
-          <nav class="subtabs" id="jobs-filter" style="margin:0;border:none;padding:0">
-            <button class="subtab active" data-filter="new">New</button>
-            <button class="subtab" data-filter="saved">Saved</button>
-            <button class="subtab" data-filter="applied">Applied</button>
-            <button class="subtab" data-filter="hidden">Hidden</button>
-          </nav>
-          <button id="btn-jobs-csv" class="ghost">Download as CSV</button>
+      <div id="tracker-stats" class="stats"></div>
+
+      <form id="job-form" class="card hidden" autocomplete="off">
+        <h2 id="job-form-title">Add a job</h2>
+        <div class="grid2">
+          <div><label for="jf-company">Company</label><input id="jf-company" type="text" maxlength="120" required></div>
+          <div><label for="jf-title">Role</label><input id="jf-title" type="text" maxlength="200" required></div>
+          <div><label for="jf-url">Posting link</label><input id="jf-url" type="url" maxlength="2000" placeholder="https://..."></div>
+          <div><label for="jf-location">Location</label><input id="jf-location" type="text" maxlength="160" placeholder="e.g. Sunnyvale, CA or Remote"></div>
+          <div><label for="jf-status">Stage</label><select id="jf-status"></select></div>
+          <div><label for="jf-applied">Date applied</label><input id="jf-applied" type="date"></div>
+          <div><label for="jf-salary">Pay (optional)</label><input id="jf-salary" type="text" maxlength="80" placeholder="e.g. $95k–$120k"></div>
         </div>
-        <div id="jobs-list"></div>
+        <label for="jf-notes">Notes</label>
+        <textarea id="jf-notes" rows="3" maxlength="4000" placeholder="Recruiter name, interview dates, follow-ups..."></textarea>
+        <div class="row">
+          <button type="submit" class="primary">Save job</button>
+          <button type="button" id="jf-cancel" class="ghost">Cancel</button>
+          <button type="button" id="jf-delete" class="danger hidden">Delete job</button>
+        </div>
+      </form>
+
+      <div class="row filters">
+        <input id="tracker-search" type="text" placeholder="Search company, role or location">
       </div>
+      <div id="tracker-board" class="board"></div>
+      <div id="tracker-list" class="hidden"></div>
     </section>
 
-    <!-- TRACKER -->
-    <section id="view-tracker" class="view no-print">
-      <div class="card">
-        <div class="row" style="justify-content:space-between;margin-top:0">
-          <h2 style="margin:0">Application tracker</h2>
-          <div class="actions">
-            <label class="ghost filebtn">Import CSV<input id="tracker-import" type="file" accept=".csv,text/csv" hidden></label>
-            <button id="btn-tracker-csv" class="ghost">Download as CSV</button>
-          </div>
+    <!-- LEADS -->
+    <section id="view-leads" class="view wide no-print">
+      <div class="view-head">
+        <div>
+          <h1>New job leads</h1>
+          <p class="hint" id="leads-meta">Fresh openings from the companies you follow, once a day.</p>
         </div>
-        <p class="hint">Every job you're considering or have applied to, in one place. Jobs you save or mark applied in the Jobs tab show up here, and you can import a spreadsheet tracker as CSV (Company, Role, Location, Pay, Resume to send, Status, Why it fits, Posting, plus Applied and Notes if you have them).</p>
-        <div id="tracker-summary" class="tags" style="margin:8px 0"></div>
-        <nav class="subtabs" id="tracker-filter" style="margin:8px 0 0">
-          <button class="subtab active" data-filter="all">All</button>
-          <button class="subtab" data-filter="review">To review</button>
-          <button class="subtab" data-filter="applying">Applying</button>
-          <button class="subtab" data-filter="applied">Applied</button>
-          <button class="subtab" data-filter="interview">Interview</button>
-          <button class="subtab" data-filter="offer">Offer</button>
-          <button class="subtab" data-filter="closed">Closed / Rejected</button>
-        </nav>
-        <input id="tracker-search" type="text" placeholder="Search company, role, location or notes">
-        <div id="tracker-status" class="status hidden"></div>
-        <div id="tracker-list"></div>
+        <div class="actions">
+          <label for="leads-count" class="inline">Leads per day</label>
+          <div class="seg" role="group" aria-label="Leads per day" id="leads-count"></div>
+          <button id="btn-leads-refresh" class="ghost">Check now</button>
+        </div>
       </div>
+      <div id="leads-status" class="status hidden"></div>
 
-      <div class="card">
-        <details id="tracker-add">
-          <summary>Add a job by hand</summary>
+      <div class="leads-layout">
+        <div id="leads-list"></div>
+
+        <aside class="card leads-setup">
+          <h2>What to look for</h2>
+          <label for="leads-keywords">Target roles or keywords</label>
+          <input id="leads-keywords" type="text" maxlength="1000" placeholder="e.g. vehicle test, robotics, validation engineer">
+          <label for="leads-locations">Locations</label>
+          <input id="leads-locations" type="text" maxlength="500" placeholder="e.g. California, Remote">
+          <label class="check"><input id="leads-only" type="checkbox" checked> Only show jobs that match these</label>
+          <p class="hint">HYR also ranks jobs higher when the title mentions one of <a href="#" data-go="profile">My skills</a>.</p>
+
+          <h2 class="mt">Companies you follow</h2>
+          <p class="hint">Paste a company's careers link from Greenhouse, Lever or Ashby (for example <code>job-boards.greenhouse.io/figureai</code>, <code>jobs.lever.co/company</code>, <code>jobs.ashbyhq.com/company</code>). Tip: open any job at that company; if the link has one of those addresses, it works.</p>
           <div class="row">
-            <input id="ta-company" type="text" placeholder="Company">
-            <input id="ta-role" type="text" placeholder="Role">
+            <input id="board-input" type="text" maxlength="300" placeholder="Careers page link">
+            <input id="board-name" type="text" maxlength="120" placeholder="Company name" class="short">
+            <button id="btn-add-board" class="ghost">Follow</button>
           </div>
-          <div class="row">
-            <input id="ta-location" type="text" placeholder="Location">
-            <input id="ta-pay" type="text" placeholder="Pay (optional)">
-          </div>
-          <input id="ta-url" type="url" placeholder="Posting link (optional)" style="margin-top:8px">
-          <div class="row">
-            <input id="ta-resume" type="text" placeholder="Resume to send (optional)" list="ta-resume-list">
-            <datalist id="ta-resume-list"></datalist>
-            <select id="ta-status" style="flex:1;min-width:160px"></select>
-          </div>
-          <textarea id="ta-why" rows="2" placeholder="Why it fits (optional)" style="margin-top:8px"></textarea>
-          <div class="row"><button id="btn-ta-add" class="primary">Add to tracker</button></div>
-        </details>
+          <p id="board-error" class="meta err hidden"></p>
+          <ul id="board-list" class="doc-list"></ul>
+        </aside>
       </div>
     </section>
 
@@ -208,14 +182,29 @@
       </div>
 
       <div class="card">
-        <h2>Your GitHub</h2>
-        <label for="gh-user">GitHub username</label>
+        <h2>Your GitHub projects</h2>
+        <p class="hint">Link your GitHub to pull in your projects and the skills they show. HYR reads each public repo's languages, topics and README and suggests skills; click a skill to add it to <b>My skills</b>. <a href="https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes" target="_blank" rel="noopener noreferrer">Learn more about writing a good README</a></p>
+        <div class="row">
+          <button id="btn-gh-link" class="primary">Link GitHub account</button>
+          <span id="gh-link-status" class="meta"></span>
+        </div>
+        <label for="gh-user">Or type a GitHub username (no sign-in needed)</label>
         <div class="row">
           <input id="gh-user" type="text" placeholder="your-username">
           <button id="btn-gh" class="ghost">Load repos</button>
         </div>
         <label class="check"><input id="gh-forks" type="checkbox"> Include forked repos</label>
-        <ul id="repo-list" class="doc-list"></ul>
+        <ul id="repo-list" class="doc-list repo-list"></ul>
+      </div>
+
+      <div class="card">
+        <h2>My skills</h2>
+        <p class="hint">Skills you confirm you have. HYR treats these as true and can put them on your tailored resume, citing the projects that show them. Each one has a link to learn more.</p>
+        <div id="my-skills" class="chips"></div>
+        <div class="row">
+          <input id="skill-input" type="text" placeholder="Add a skill, e.g. ROS 2" maxlength="80">
+          <button id="btn-add-skill" class="ghost">Add skill</button>
+        </div>
       </div>
 
       <div class="card">
@@ -237,8 +226,17 @@
     <!-- SETTINGS -->
     <section id="view-settings" class="view no-print">
       <div class="card">
+        <h2>Account</h2>
+        <div id="account-details"></div>
+        <p class="hint">Signing in with Google saves only your name, email, linked GitHub username and your skill list to HYR's Firebase database, so they follow you to other devices. Resumes, history, notes and your Anthropic API key stay in this browser. <a href="https://firebase.google.com/docs/auth/web/google-signin" target="_blank" rel="noopener noreferrer">Learn more about Google sign-in with Firebase</a></p>
+        <div class="row">
+          <button id="btn-signout" class="ghost hidden">Sign out</button>
+          <button id="btn-delete-cloud" class="danger hidden">Delete my account data</button>
+        </div>
+      </div>
+      <div class="card">
         <h2>Anthropic API key</h2>
-        <p class="hint">HYR calls Claude straight from your browser with your own key. Get one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>. The key is saved only in this browser and is sent only to Anthropic. Don't use HYR on a shared computer with your key saved.</p>
+        <p class="hint">HYR calls Claude straight from your browser with your own key. Get one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> (<a href="https://docs.claude.com/en/api/overview" target="_blank" rel="noopener noreferrer">learn more about API keys</a>). The key is saved only in this browser and is sent only to Anthropic. Don't use HYR on a shared computer with your key saved.</p>
         <input id="api-key" type="password" placeholder="sk-ant-..." autocomplete="off">
         <div class="row">
           <button id="btn-save-key" class="primary">Save key</button>
@@ -247,6 +245,7 @@
       </div>
       <div class="card">
         <h2>Model</h2>
+        <p class="hint"><a href="https://docs.claude.com/en/docs/about-claude/models/overview" target="_blank" rel="noopener noreferrer">Learn more about the models</a></p>
         <select id="model">
           <option value="claude-opus-5-5">Claude Opus 5.5 (best results, about $0.10 to $0.25 per resume)</option>
           <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (cheaper, still strong)</option>
